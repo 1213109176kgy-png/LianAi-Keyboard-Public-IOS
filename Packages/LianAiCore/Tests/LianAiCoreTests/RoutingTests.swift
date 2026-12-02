@@ -33,6 +33,30 @@ final class RoutingTests: XCTestCase {
     settings.endpoint = endpoint
     return settings
   }
+  func testSelectedStyleAndRelationReachPromptWithoutKnowledge() async throws {
+    let transport = QueueTransport([(chat, 200)])
+    _ = try await APIClient(transport: transport).suggestions(
+      text: "明天一起吃饭", relation: "朋友", settings: custom,
+      key: "custom-key", token: nil, reference: "", style: "简短")
+    let requests = await transport.captured()
+    let body = try JSONSerialization.jsonObject(with: requests.last!.httpBody!) as! [String: Any]
+    let messages = body["messages"] as! [[String: Any]]
+    let system = messages.first!["content"] as! String
+    XCTAssertTrue(system.contains("朋友"))
+    XCTAssertTrue(system.contains("简短"))
+    XCTAssertFalse(system.contains(AIKnowledge.safetyRule))
+  }
+  func testStyleDoesNotDisappearWhenReferenceIsPresent() async throws {
+    let transport = QueueTransport([(chat, 200)])
+    _ = try await APIClient(transport: transport).suggestions(
+      text: "周末见", relation: nil, settings: custom,
+      key: "custom-key", token: nil, reference: "独立测试参考资料", style: "温柔")
+    let requests = await transport.captured()
+    let body = try JSONSerialization.jsonObject(with: requests.last!.httpBody!) as! [String: Any]
+    let messages = body["messages"] as! [[String: Any]]
+    XCTAssertTrue((messages.first!["content"] as! String).contains("温柔"))
+    XCTAssertTrue((messages.last!["content"] as! String).contains("独立测试参考资料"))
+  }
   func testVIPUsesOfficialProxyAndSessionInsteadOfCustomKey() async throws {
     let transport = QueueTransport([(config(vip: true), 200), (chat, 200)])
     let api = APIClient(transport: transport)

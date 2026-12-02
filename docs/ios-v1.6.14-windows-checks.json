@@ -1,0 +1,22 @@
+{
+  "grammarFiles": [
+    "App/MainScreens.swift",
+    "Keyboard/KeyboardViewController.swift",
+    "Packages/LianAiCore/Sources/LianAiCore/APIClient.swift",
+    "Packages/LianAiCore/Sources/LianAiCore/Models.swift",
+    "Packages/LianAiCore/Tests/LianAiCoreTests/RoutingTests.swift",
+    "SharedUI/AIResultPanel.swift",
+    "SharedUI/InputLexicon.swift"
+  ],
+  "grammarResult": "passed (not Swift typecheck or build)",
+  "knowledgeMatchesAndroid": true,
+  "xcodeBuild": "not run: Windows has no Xcode",
+  "swiftTests": "not run: no Swift toolchain",
+  "device": {
+    "usbPairing": true,
+    "developerMode": true,
+    "installedVersion": "1.5.9",
+    "installedBuild": "42"
+  },
+  "newBuildInstalled": false
+}

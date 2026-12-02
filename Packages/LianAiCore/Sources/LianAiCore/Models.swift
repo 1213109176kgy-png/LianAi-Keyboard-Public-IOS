@@ -10,6 +10,7 @@ public enum Product {
     formatter.dateFormat = "yyyy-MM-dd"
     return formatter.string(from: Date(timeIntervalSince1970: milliseconds / 1000))
   }
+  public static let conversationStyles = ["通用", "幽默", "温柔", "直接", "高冷", "俏皮", "暧昧", "真诚", "简短"]
   public static let relations = ["通用", "心动对象", "恋人", "朋友", "客户", "上司", "同事", "家人"]
   public static let relationPrompts = [
     "通用": "把用户原话改写得自然、真诚、有分寸，保持原意和事实，不虚构信息。",

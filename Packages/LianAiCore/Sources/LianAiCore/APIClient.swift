@@ -187,7 +187,7 @@ public actor APIClient {
     return (try endpoint.validatedURL(), key, endpoint.model, endpoint.thinking, false)
   }
   public func suggestions(
-    text: String, relation: String?, settings: Settings, key: String?, token: String?, reference: String = ""
+    text: String, relation: String?, settings: Settings, key: String?, token: String?, reference: String = "", style: String = "幽默"
   ) async throws -> [String] {
     let feature = relation == nil ? "reply" : "polish"
     let (url, credential, model, thinking, official) = try await route(
@@ -200,6 +200,7 @@ public actor APIClient {
       system =
         settings.replyPrompt + "\n请针对对方消息生成3条语气和表达方式不同、均可直接发送的回复。只输出JSON字符串数组，必须正好3项，不要分析和解释。"
     }
+    system += "\n用户选择的话术风格：\(style)。遵循该风格，保持原意与事实，不虚构信息。"
     if !reference.isEmpty { system += AIKnowledge.safetyRule }
     let content = try await chat(
       url: url, key: credential, model: model, system: system,

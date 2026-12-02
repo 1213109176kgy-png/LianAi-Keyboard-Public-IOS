@@ -63,14 +63,15 @@ enum InputLexicon {
     let key = ReadingKey(text: text, digits: digits)
     if let cached = readingCache[key] { return cached }
     var remaining = digits
+    let numeric = digits.allSatisfy(\.isNumber)
     let result = text.unicodeScalars.compactMap { scalar -> String? in
       guard let variants = readings[scalar], !variants.isEmpty else { return nil }
       let reading =
         variants.first {
-          let code = code($0)
+          let code = numeric ? code($0) : $0
           return remaining.hasPrefix(code) || code.hasPrefix(remaining)
         } ?? variants[0]
-      remaining = String(remaining.dropFirst(min(remaining.count, code(reading).count)))
+      remaining = String(remaining.dropFirst(min(remaining.count, (numeric ? code(reading) : reading).count)))
       return reading
     }.joined(separator: " ")
     if readingCache.count >= 4096 { readingCache.removeAll(keepingCapacity: true) }

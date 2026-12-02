@@ -4,6 +4,9 @@ import UIKit
 @MainActor
 final class AIResultOptionButton: UIButton {
   let textLabel = UILabel()
+  private let textScroll = UIScrollView()
+  private let expandButton = UIButton(type: .system)
+  private var expanded = false
   init(text: String, fontSize: CGFloat, foreground: UIColor, fill: UIColor, stroke: UIColor,
        action: @escaping () -> Void) {
     super.init(frame: .zero)
@@ -18,16 +21,41 @@ final class AIResultOptionButton: UIButton {
     textLabel.numberOfLines = 1
     textLabel.lineBreakMode = .byTruncatingTail
     textLabel.adjustsFontSizeToFitWidth = false
-    addSubview(textLabel)
-    isAccessibilityElement = true
+    textScroll.addSubview(textLabel)
+    addSubview(textScroll)
+    textScroll.isUserInteractionEnabled = false
+    expandButton.setTitle("⌄", for: .normal)
+    expandButton.accessibilityLabel = "展开回复"
+    expandButton.accessibilityIdentifier = "aiResultExpand"
+    expandButton.addAction(UIAction { [weak self] _ in
+      guard let self else { return }
+      expanded.toggle()
+      textLabel.numberOfLines = expanded ? 0 : 1
+      textScroll.isUserInteractionEnabled = expanded
+      expandButton.setTitle(expanded ? "⌃" : "⌄", for: .normal)
+      expandButton.accessibilityLabel = expanded ? "收起回复" : "展开回复"
+      setNeedsLayout()
+    }, for: .touchUpInside)
+    addSubview(expandButton)
+    textScroll.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(chooseExpandedText)))
+    isAccessibilityElement = false
+    textLabel.isAccessibilityElement = true
+    textLabel.accessibilityLabel = text
+    textLabel.accessibilityTraits = .button
     accessibilityLabel = text
     accessibilityHint = "点击填入输入框；选择另一条可替换，不会发送"
     addAction(UIAction { _ in action() }, for: .touchUpInside)
   }
+  @objc private func chooseExpandedText() { sendActions(for: .touchUpInside) }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
   override func layoutSubviews() {
     super.layoutSubviews()
-    textLabel.frame = bounds.insetBy(dx: 24, dy: 8)
+    expandButton.frame = CGRect(x: max(0, bounds.width-42), y: 0, width: 42, height: bounds.height)
+    textScroll.frame = CGRect(x: 14, y: 8, width: max(0,bounds.width-58), height: max(0,bounds.height-16))
+    let size = textLabel.sizeThatFits(CGSize(width: textScroll.bounds.width, height: .greatestFiniteMagnitude))
+    textLabel.frame = CGRect(x: 0, y: 0, width: textScroll.bounds.width,
+      height: expanded ? max(size.height,textScroll.bounds.height) : textScroll.bounds.height)
+    textScroll.contentSize = textLabel.bounds.size
   }
   override var isHighlighted: Bool { didSet { alpha = isHighlighted ? 0.65 : 1 } }
 }
