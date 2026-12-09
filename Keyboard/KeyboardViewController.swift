@@ -1394,6 +1394,37 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     addPanel(selection.commitsOnTap ? items : items + [confirm],
       spacing: compact ? 4 : 10, inset: compact ? 10 : 14, spacer: false)
   }
+  private func aiSelector(_ caption: String, value: String, stacked: Bool) -> InputKey {
+    let button = key("") {}
+    styleAIButton(button, radius: 12)
+    button.accessibilityLabel = caption + "：" + value
+    let title = label(caption, size: compact ? 9 : 10, color: dark ? muted : color(0x796970))
+    let current = label(value, size: compact ? 10 : 12, color: dark ? color(0xFF9FBE) : color(0xB63867))
+    for item in [title, current] { item.numberOfLines = 1; item.lineBreakMode = .byTruncatingTail }
+    title.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+    current.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    let arrow = UIImageView(image: UIImage(systemName: "chevron.down",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 8, weight: .semibold)))
+    arrow.tintColor = current.textColor
+    arrow.contentMode = .center
+    arrow.widthAnchor.constraint(equalToConstant: 9).isActive = true
+    let valueRow = UIStackView(arrangedSubviews: [current, arrow])
+    valueRow.spacing = 4
+    if !stacked { current.textAlignment = .right }
+    let content = UIStackView(arrangedSubviews: [title, valueRow])
+    content.axis = stacked ? .vertical : .horizontal
+    content.spacing = stacked ? 2 : 5
+    content.isUserInteractionEnabled = false
+    content.accessibilityElementsHidden = true
+    content.translatesAutoresizingMaskIntoConstraints = false
+    button.addSubview(content)
+    NSLayoutConstraint.activate([
+      content.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 8),
+      content.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -8),
+      content.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+    ])
+    return button
+  }
   private func aiControls(includeRelation: Bool) -> UIStackView {
     let controls = UIStackView()
     controls.spacing = 6
@@ -1423,10 +1454,10 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     controls.addArrangedSubview(style)
     let knowledgeTitle = (try? KnowledgeLibrary.shared.read().selectedTitle) ?? "读取失败"
-    let knowledge = key(knowledgeTitle + " ▾") {}
-    knowledge.accessibilityLabel = "知识库：" + knowledgeTitle
+    let displayTitle = knowledgeTitle == "狗头军师知识库" ? "狗头军师" : knowledgeTitle
+    let knowledge = aiSelector("参考知识库", value: displayTitle, stacked: includeRelation)
+    knowledge.accessibilityLabel = "参考知识库：" + knowledgeTitle
     knowledge.accessibilityIdentifier = "aiKnowledge"
-    styleAIButton(knowledge, size: 12)
     configureKnowledgeSelector(knowledge)
     controls.addArrangedSubview(knowledge)
     return controls
