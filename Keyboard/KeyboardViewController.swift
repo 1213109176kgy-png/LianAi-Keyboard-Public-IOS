@@ -74,6 +74,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     let title: String
     let choices: [String]
     var labels: [String: String] = [:]
+    var commitsOnTap = false
     var selected: String
     let confirm: (String) -> Void
   }
@@ -1347,6 +1348,12 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         let chosen = name == selection.selected
         let button = key(selection.labels[name] ?? name) { [weak self, weak scroll] in
           guard let self else { return }
+          if selection.commitsOnTap {
+            aiSelection = nil
+            selection.confirm(name)
+            render()
+            return
+          }
           let offset = scroll?.contentOffset ?? .zero
           aiSelection?.selected = name
           render()
@@ -1355,7 +1362,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         }
         styleAIButton(button, selected: chosen)
         if chosen { button.accessibilityTraits.insert(.selected) }
-        button.accessibilityIdentifier = "aiSelection." + name
+        if !selection.commitsOnTap { button.accessibilityIdentifier = "aiSelection." + name }
         line.addArrangedSubview(button)
       }
       while line.arrangedSubviews.count < 3 { line.addArrangedSubview(UIView()) }
@@ -1383,7 +1390,8 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     confirm.heightAnchor.constraint(equalToConstant: compact ? 30 : 42).isActive = true
     let hint = selection.title == "聊天对象" ? "选择你要和谁说话"
       : selection.title == "话术风格" ? "选择你想用的表达风格" : "选择这次使用的知识库"
-    addPanel([heading, label(hint, size: 12, color: muted), scroll, confirm],
+    let items = [heading, label(hint, size: 12, color: muted), scroll] as [UIView]
+    addPanel(selection.commitsOnTap ? items : items + [confirm],
       spacing: compact ? 4 : 10, inset: compact ? 10 : 14, spacer: false)
   }
   private func aiControls(includeRelation: Bool) -> UIStackView {
@@ -1507,7 +1515,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       let keys = choices.indices.map { String($0) }
       let labels = Dictionary(uniqueKeysWithValues: zip(keys, choices.map { $0.1 }))
       let selected = choices.firstIndex { $0.0 == state.selectedDocument?.id } ?? 0
-      aiSelection = AISelection(title: "选择知识库", choices: keys, labels: labels, selected: keys[selected]) { [weak self] value in
+      aiSelection = AISelection(title: "选择知识库", choices: keys, labels: labels, commitsOnTap: true, selected: keys[selected]) { [weak self] value in
         guard let self, let index = Int(value), choices.indices.contains(index) else { return }
         do {
           try KnowledgeLibrary.shared.select(choices[index].0)
