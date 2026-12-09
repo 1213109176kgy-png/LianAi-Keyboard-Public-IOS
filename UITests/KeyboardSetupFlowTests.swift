@@ -53,7 +53,7 @@ final class KeyboardSetupFlowTests: XCTestCase {
     app.launch()
     XCTAssertTrue(app.buttons["keyboardSetupSettings"].waitForExistence(timeout: 12))
     capture("首次启动-自动设置引导", app)
-    app.buttons["keyboardSetupLater"].tap()
+    app.buttons["keyboardSetupClose"].tap()
     app.terminate(); app.launch()
     XCTAssertTrue(app.buttons["keyboardSetupSettings"].waitForExistence(timeout: 12))
     app.buttons["keyboardSetupSettings"].tap()
@@ -61,7 +61,7 @@ final class KeyboardSetupFlowTests: XCTestCase {
     XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
     app.activate()
     XCTAssertTrue(app.staticTexts["keyboardSetupStatus"].waitForExistence(timeout: 5))
-    XCTAssertEqual(app.staticTexts["keyboardSetupStatus"].label, "已返回，请切换到恋爱键盘完成验证")
+    XCTAssertEqual(app.staticTexts["keyboardSetupStatus"].label, "添加恋爱键盘")
     XCTAssertFalse(app.staticTexts["keyboardSetupComplete"].exists)
     capture("返回未启用-保持未完成", app)
     app.buttons["keyboardSetupClose"].tap()
@@ -72,18 +72,16 @@ final class KeyboardSetupFlowTests: XCTestCase {
     let access = accessSwitch(settings)
     XCTAssertEqual(access.value as? String, "0", "全新模拟器应尚未授予完全访问")
     app.activate()
-    app.textFields["keyboardSetupInput"].tap()
+    app.buttons["已添加，继续"].tap()
+    XCTAssertEqual(app.staticTexts["keyboardSetupStatus"].label, "允许完全访问")
+    app.buttons["已开启，去验证"].tap()
+    app.buttons["keyboardSetupActivate"].tap()
     chooseKeyboard(app)
     XCTAssertTrue(app.buttons["keyboardMode.键盘"].waitForExistence(timeout: 10))
     XCTAssertFalse(app.staticTexts["keyboardSetupComplete"].exists)
-    let input = app.textFields["keyboardSetupInput"]
-    XCTAssertTrue(input.isHittable)
-    XCTAssertLessThan(input.frame.maxY, app.buttons["keyboardMode.键盘"].frame.minY,
-      "验证输入框应完整显示在键盘上方")
     capture("已启用但未完全访问-保持未完成", app)
-    // The setup button stays reachable after dismissing the validation keyboard.
     app.buttons["⌄"].tap()
-    if !app.buttons["keyboardSetupSettings"].isHittable { app.swipeDown() }
+    app.buttons["返回检查完全访问"].tap()
     app.buttons["keyboardSetupSettings"].tap()
     XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
     let enabled = accessSwitch(settings)
@@ -97,7 +95,7 @@ final class KeyboardSetupFlowTests: XCTestCase {
     app.launch()
     // The real keyboard records its Full Access receipt when it appears on return.
     if !app.staticTexts["keyboardSetupComplete"].waitForExistence(timeout: 8) {
-      app.textFields["keyboardSetupInput"].tap()
+      app.buttons["keyboardSetupActivate"].tap()
       chooseKeyboard(app)
     }
     XCTAssertTrue(app.staticTexts["keyboardSetupComplete"].waitForExistence(timeout: 10), app.debugDescription)

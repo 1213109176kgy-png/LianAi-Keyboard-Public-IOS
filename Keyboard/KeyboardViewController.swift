@@ -1108,7 +1108,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     third.append(deleteKey())
     row(third)
-    row([
+    let bottomKeys = [
       key("符", special: true) { [weak self] in
         self?.flush()
         self?.symbolPage = 0
@@ -1124,7 +1124,12 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         self?.english.toggle()
         self?.render()
       }, spaceKey(), enterKey(),
-    ])
+    ]
+    let space = bottomKeys[3]
+    for (index, ratio) in [(0, 0.32), (1, 0.32), (2, 0.50), (4, 0.50)] {
+      bottomKeys[index].widthAnchor.constraint(equalTo: space.widthAnchor, multiplier: ratio).isActive = true
+    }
+    row(bottomKeys, equal: false)
   }
   private let symbols = KeyboardPalette.symbols
   private func symbolsKeyboard(page: Int) {
@@ -1484,36 +1489,32 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     ], spacing: 8)
   }
   private func guidePanel() {
-    let noAccess = error.contains("完全访问")
-    let noModel = error.contains("尚未配置官方模型")
-    let unopened = error.contains("请开通 VIP")
-    let title = noAccess ? "请允许完全访问" : noModel ? "\(mode)还未绑定模型" : unopened ? "AI 功能还未开通" : "模型服务暂不可用"
-    let heading = UIStackView(arrangedSubviews: [label(title, size: 16, bold: true), key("×", special: true) { [weak self] in
+    let close = key("×") { [weak self] in
       self?.aiGuide = false; self?.error = ""; self?.render()
-    }])
-    heading.spacing = 8
-    heading.arrangedSubviews.last?.widthAnchor.constraint(equalToConstant: 34).isActive = true
-    heading.heightAnchor.constraint(equalToConstant: 42).isActive = true
-    let hint = noAccess ? "在系统设置中开启恋爱键盘的允许完全访问后重试"
-      : noModel ? "可在下方选择已添加的模型，或开通 VIP 使用官方模型"
-      : "可在 App 中查看订阅与自配模型设置"
-    let first = key(noAccess ? "设置指引" : unopened ? "订阅套餐" : noModel ? "配置模型" : "检查配置", primary: true) { [weak self] in
-      self?.openMain(noAccess ? "setup" : unopened ? "subscription" : "models")
     }
-    let second = key(noAccess ? "关闭" : unopened ? "配置模型" : "订阅套餐", special: true) { [weak self] in
-      if noAccess { self?.aiGuide = false; self?.error = ""; self?.render() }
-      else { self?.openMain(unopened ? "models" : "subscription") }
-    }
-    let buttons = UIStackView(arrangedSubviews: [first, second])
-    buttons.spacing = 10
-    buttons.distribution = .fillEqually
-    buttons.heightAnchor.constraint(equalToConstant: 44).isActive = true
-    addPanel([heading, label(error, size: 12, color: muted), label(hint, size: 12, color: muted), buttons])
+    styleAIButton(close, size: 20, radius: 17)
+    close.accessibilityLabel = "关闭"
+    close.widthAnchor.constraint(equalToConstant: 36).isActive = true
+    let heading = UIStackView(arrangedSubviews: [label("开通 AI 功能", size: 17, bold: true), close])
+    heading.heightAnchor.constraint(equalToConstant: 36).isActive = true
+    let member = key("开通会员") { [weak self] in self?.openMain("subscription") }
+    styleAIButton(member, selected: true)
+    member.heightAnchor.constraint(equalToConstant: 44).isActive = true
+    addPanel([heading, label("开通会员后即可使用官方 AI。", size: 13, color: muted), member])
+  }
+  private func showAIKeyboardPermission() {
+    showPrompt("请开启「允许完全访问」",
+      message: "打开 iPhone「设置 → 通用 → 键盘 → 键盘 → 恋爱键盘」，开启「允许完全访问」，然后回来重试。开启后，键盘才能连接 AI 服务。",
+      confirmTitle: "查看开启方法", dismissTitle: "稍后") { [weak self] in self?.openMain("setup") }
   }
   private func resultPanel(polish: Bool) {
     // Match Android's result surface height; the panel fills the space below
     // the mode tabs instead of stretching a fixed-height stack of gray keys.
     renderingHeight = compact ? 290 : polish ? 492 : 476
+    let send: (() -> Void)?
+    if !polish, canSendSelectedReply {
+      send = { [weak self] in self?.sendSelectedReply() }
+    } else { send = nil }
     let panel = AIResultPanel(polish: polish, compact: compact, dark: dark,
       loading: loading, emotion: emotion, options: options,
       close: choiceAction { [weak self] in
@@ -1525,16 +1526,26 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
           options = []; showError("知识库已变更，请重新生成"); return
         }
         updateDocument(); feedback(); safeInsert(value)
+        if !polish { render() }
       },
       retry: choiceAction { [weak self] in self?.generate() },
-      newContent: choiceAction { [weak self] in self?.startNewPolishDraft() },
-      knowledgeTitle: (try? KnowledgeLibrary.shared.read().selectedTitle) ?? "读取失败")
-    configureKnowledgeSelector(panel.knowledgeButton)
+      newContent: choiceAction { [weak self] in self?.startNewPolishDraft() }, send: send)
     stack.addArrangedSubview(panel)
-    stack.addArrangedSubview(aiControls(includeRelation: polish))
-    if polish && !loading {
-      row([key("按当前风格重新优化", primary: true) { [weak self] in self?.generate() }], height: 32)
-    }
+    if !loading { stack.addArrangedSubview(aiControls(includeRelation: polish)) }
+  }
+  private var canSendSelectedReply: Bool {
+    guard mode == "帮你回", !loading, !options.isEmpty, let document,
+      currentDocument == document, textDocumentProxy.returnKeyType == .send else { return false }
+    return tracker.replacementDeletionCount(before: textDocumentProxy.documentContextBeforeInput,
+      selected: textDocumentProxy.selectedText) > 0
+  }
+  private func sendSelectedReply() {
+    guard canSendSelectedReply else { render(); return }
+    feedback()
+    tracker.invalidate()
+    textDocumentProxy.insertText("\n")
+    options = []
+    render()
   }
   private func configureKnowledgeSelector(_ button: InputKey) {
     button.pressed = { [weak self] in self?.showKnowledgeSelection() }
@@ -1575,7 +1586,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   private func pasteForReply() {
     guard hasFullAccess else {
-      showError("在线 AI 需要在系统键盘设置中允许完全访问")
+      showAIKeyboardPermission()
       return
     }
     guard let text = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1628,7 +1639,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   private func generate() {
     guard hasFullAccess else {
-      showError("在线 AI 需要在系统键盘设置中允许完全访问")
+      showAIKeyboardPermission()
       return
     }
     guard settings.aiConsent else {
@@ -1708,7 +1719,12 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       } catch is CancellationError {} catch {
         guard generation == ticket else { return }
         loading = false
-        showError(error.localizedDescription)
+        if case .aiSetupRequired? = error as? ClientError {
+          aiGuide = true
+          render()
+        } else {
+          showError(error.localizedDescription)
+        }
       }
     }
   }
@@ -1726,7 +1742,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   private func showError(_ text: String) {
     error = text
-    aiGuide = ["超会说", "帮你回"].contains(mode) && !text.contains("请先输入") && !text.contains("剪贴板没有文字")
+    aiGuide = false
     render()
     if mode == "键盘" { showPrompt("恋爱键盘", message: text) }
   }
@@ -1969,7 +1985,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   private func pickScreenshot() {
     guard hasFullAccess else {
-      showError("截图识别需要允许完全访问")
+      showAIKeyboardPermission()
       return
     }
     guard screenshotPicker == nil else { return }

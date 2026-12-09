@@ -178,10 +178,8 @@ public actor APIClient {
       }
     }
     guard let endpoint, endpoint.isConfigured, let key, !key.isEmpty else {
-      let name = feature == "vision" ? "视觉" : "文本"
-      throw ClientError.message(vip
-        ? "该功能尚未配置官方模型，请在 App「模型配置」中配置自己的\(name)模型参数"
-        : "请开通 VIP，或在 App「模型配置」中配置自己的\(name)模型参数")
+      if vip { throw ClientError.message("会员 AI 服务暂不可用，请稍后重试") }
+      throw ClientError.aiSetupRequired
     }
     try validateKey(key)
     return (try endpoint.validatedURL(), key, endpoint.model, endpoint.thinking, false)

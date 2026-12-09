@@ -31,7 +31,9 @@ final class SessionConsistencyTests: XCTestCase {
         text: "测试", relation: nil, settings: Settings(), key: nil, token: reinstalled.token())
       XCTFail("Expected login/subscription or model configuration guide")
     } catch {
-      XCTAssertTrue(error.localizedDescription.contains("请开通 VIP"), error.localizedDescription)
+      guard case .aiSetupRequired? = error as? ClientError else {
+        return XCTFail("Expected AI setup requirement, got: \(error)")
+      }
     }
     let count = await recorder.count()
     XCTAssertEqual(count, 0, "不能向官方代理发送残留 token 或未经授权的 AI 请求")

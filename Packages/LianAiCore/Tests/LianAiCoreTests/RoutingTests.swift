@@ -139,7 +139,7 @@ extension RoutingTests {
       _ = try await api.suggestions(text: "测试", relation: nil, settings: Settings(), key: nil, token: "session")
       XCTFail("Expected configuration guide")
     } catch {
-      XCTAssertTrue(error.localizedDescription.contains("该功能尚未配置官方模型"))
+      XCTAssertTrue(error.localizedDescription.contains("会员 AI 服务暂不可用"))
       XCTAssertFalse(error.localizedDescription.contains("请开通 VIP"))
     }
   }

@@ -24,7 +24,8 @@ final class AIResultOptionButton: UIButton {
     textScroll.addSubview(textLabel)
     addSubview(textScroll)
     textScroll.isUserInteractionEnabled = false
-    expandButton.setTitle("⌄", for: .normal)
+    expandButton.tintColor = foreground
+    expandButton.setImage(UIImage(systemName: "chevron.down"), for: .normal)
     expandButton.accessibilityLabel = "展开回复"
     expandButton.accessibilityIdentifier = "aiResultExpand"
     expandButton.addAction(UIAction { [weak self] _ in
@@ -32,7 +33,7 @@ final class AIResultOptionButton: UIButton {
       expanded.toggle()
       textLabel.numberOfLines = expanded ? 0 : 1
       textScroll.isUserInteractionEnabled = expanded
-      expandButton.setTitle(expanded ? "⌃" : "⌄", for: .normal)
+      expandButton.setImage(UIImage(systemName: expanded ? "chevron.up" : "chevron.down"), for: .normal)
       expandButton.accessibilityLabel = expanded ? "收起回复" : "展开回复"
       setNeedsLayout()
     }, for: .touchUpInside)
@@ -67,7 +68,7 @@ final class AIResultPanel: UIView {
   let optionButtons: [AIResultOptionButton]
   let newContentButton: InputKey?
   let retryButton: InputKey?
-  let knowledgeButton: InputKey
+  private let sendButton: InputKey?
   private let polish: Bool
   private let compact: Bool
   private let loading: Bool
@@ -85,7 +86,7 @@ final class AIResultPanel: UIView {
   init(polish: Bool, compact: Bool, dark: Bool, loading: Bool, emotion: String,
        options: [String], close: @escaping () -> Void, choose: @escaping (String) -> Void,
        retry: @escaping () -> Void, newContent: @escaping () -> Void,
-       knowledgeTitle: String = "狗头军师知识库") {
+       send: (() -> Void)? = nil) {
     self.polish = polish; self.compact = compact; self.loading = loading
     func color(_ hex: UInt32) -> UIColor {
       UIColor(red: CGFloat((hex >> 16) & 255) / 255,
@@ -96,9 +97,6 @@ final class AIResultPanel: UIView {
     let soft = color(dark ? 0x42343A : 0xFFF1F5)
     let option = color(dark ? 0x42343A : 0xFFFBFC)
     let stroke = color(dark ? 0x69525B : 0xFFDCE6)
-    knowledgeButton = InputKey(knowledgeTitle + " ▾", background: .clear, foreground: accent, action: {})
-    knowledgeButton.titleLabel?.font = .systemFont(ofSize: compact ? 10 : polish ? 11 : 12)
-    knowledgeButton.accessibilityIdentifier = "aiKnowledge"
     closeButton = InputKey("×", background: polish ? .clear : soft, foreground: accent, action: close)
     closeButton.accessibilityIdentifier = "aiResultClose"
     closeButton.titleLabel?.font = .systemFont(ofSize: polish ? 23 : 22)
@@ -116,18 +114,26 @@ final class AIResultPanel: UIView {
       button.accessibilityIdentifier = "aiNewContent"
       newContentButton = button
     } else { newContentButton = nil }
-    if !polish && !loading {
-      let button = InputKey("重新分析", background: .clear, foreground: accent, action: retry)
+    if !loading {
+      let button = InputKey(polish ? "重新优化" : "重新分析", background: soft, foreground: accent, action: retry)
       button.titleLabel?.font = .systemFont(ofSize: compact ? 11 : 12)
-      button.accessibilityIdentifier = "aiReplyReanalyze"
+      button.layer.cornerRadius = 12
+      button.accessibilityIdentifier = polish ? "aiPolishReanalyze" : "aiReplyReanalyze"
       retryButton = button
     } else { retryButton = nil }
+    if !polish, !loading, let send {
+      let button = InputKey("发送", background: accent, foreground: .white, action: send)
+      button.applyGradient([accent, color(0xFFA07A)])
+      button.titleLabel?.font = .systemFont(ofSize: compact ? 12 : 14, weight: .semibold)
+      button.layer.cornerRadius = 12
+      button.accessibilityIdentifier = "aiReplySend"
+      sendButton = button
+    } else { sendButton = nil }
     super.init(frame: .zero)
     accessibilityIdentifier = "aiResultPanel"
     card.backgroundColor = color(dark ? 0x3A2E33 : 0xFFFFFF)
     card.layer.cornerRadius = 16
     addSubview(card)
-    card.addSubview(knowledgeButton)
     if loading {
       loadingGradient.colors = [color(0xFF89B8).cgColor, color(0xFF977E).cgColor]
       loadingGradient.startPoint = CGPoint(x: 0, y: 0)
@@ -145,7 +151,7 @@ final class AIResultPanel: UIView {
       loadingLabel.accessibilityIdentifier = "aiResultLoading"
       [loadingOrb, loadingIcon, loadingLabel].forEach(card.addSubview)
       if polish { card.addSubview(loadingHint) }
-      else { card.addSubview(closeButton) }
+      card.addSubview(closeButton)
     } else {
       card.addSubview(closeButton)
       if polish {
@@ -168,6 +174,7 @@ final class AIResultPanel: UIView {
       optionButtons.forEach(card.addSubview)
       if let newContentButton { card.addSubview(newContentButton) }
       if let retryButton { card.addSubview(retryButton) }
+      if let sendButton { card.addSubview(sendButton) }
     }
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -197,15 +204,22 @@ final class AIResultPanel: UIView {
     }
     closeButton.frame = CGRect(x: w-(polish ? 43 : 46), y: polish ? 8 : 10, width: polish ? 34 : 36, height: polish ? 34 : 36)
     let start: CGFloat = compact ? (polish ? 42 : 72) : polish ? 52 : 104
-    let step: CGFloat = compact ? 38 : polish ? 76 : 75
-    let rowHeight: CGFloat = compact ? 32 : polish ? 64 : 63
-    for (index, button) in optionButtons.enumerated() {
-      button.frame = CGRect(x: inset, y: start + CGFloat(index)*step, width: w-inset*2, height: rowHeight)
+    let gap: CGFloat = compact ? 5 : 10
+    let footerHeight: CGFloat = compact ? 26 : 34
+    let footerTop = max(0, h - footerHeight - inset)
+    if !optionButtons.isEmpty {
+      let count = CGFloat(optionButtons.count)
+      let preferredHeight: CGFloat = compact ? 32 : 63
+      let rowHeight = max(0, min(preferredHeight, (footerTop - start - gap * count) / count))
+      for (index, button) in optionButtons.enumerated() {
+        button.frame = CGRect(x: inset, y: start + CGFloat(index) * (rowHeight + gap),
+          width: w - inset * 2, height: rowHeight)
+      }
     }
-    retryButton?.frame = CGRect(x: inset, y: max(0,h-(compact ? 32 : 45)), width: w/2-inset-8, height: compact ? 24 : 37)
-    let footerHeight: CGFloat = compact ? 24 : 37
-    let footerTop = max(0, h - (compact ? 32 : 45))
-    knowledgeButton.frame = CGRect(x: polish || loading ? inset : w/2+8, y: footerTop,
-      width: polish || loading ? w-2*inset : w/2-inset-8, height: footerHeight)
+    let footerWidth = max(0, w - 2 * inset)
+    let retryWidth = sendButton == nil ? footerWidth : max(0, (footerWidth - gap) * 0.38)
+    retryButton?.frame = CGRect(x: inset, y: footerTop, width: retryWidth, height: footerHeight)
+    sendButton?.frame = CGRect(x: inset + retryWidth + gap, y: footerTop,
+      width: max(0, footerWidth - retryWidth - gap), height: footerHeight)
   }
 }

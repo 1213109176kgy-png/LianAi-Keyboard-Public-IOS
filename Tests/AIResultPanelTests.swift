@@ -23,7 +23,7 @@ final class AIResultPanelTests: XCTestCase {
     XCTAssertNotNil(panel.retryButton)
     XCTAssertNil(panel.newContentButton)
   }
-  func testCompactPolishKeepsNewContentAndCloseSeparateFromChoices() {
+  func testCompactPolishKeepsNewContentAndCloseSeparateFromChoices() throws {
     let panel = AIResultPanel(polish: true, compact: true, dark: true, loading: false,
       emotion: "", options: ["第一条", "第二条", "第三条"], close: {}, choose: { _ in }, retry: {}, newContent: {})
     panel.frame = CGRect(x: 0, y: 0, width: 600, height: 246)
@@ -35,6 +35,8 @@ final class AIResultPanelTests: XCTestCase {
       XCTAssertFalse(button.frame.intersects(fresh.frame))
       XCTAssertFalse(button.frame.intersects(panel.closeButton.frame))
     }
-    XCTAssertNil(panel.retryButton)
+    let retry = try XCTUnwrap(panel.retryButton)
+    XCTAssertTrue(panel.card.bounds.contains(retry.frame))
+    XCTAssertFalse(panel.optionButtons.contains { $0.frame.intersects(retry.frame) })
   }
 }

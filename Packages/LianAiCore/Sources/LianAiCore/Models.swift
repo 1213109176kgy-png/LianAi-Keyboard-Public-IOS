@@ -247,10 +247,12 @@ public struct PreparedResult: Codable, Sendable {
   }
 }
 public enum ClientError: LocalizedError, Sendable {
+  case aiSetupRequired
   case http(Int, String)
   case message(String)
   public var errorDescription: String? {
     switch self {
+    case .aiSetupRequired: "开通会员或填写自己的 API Key 后即可使用 AI"
     case .http(_, let s), .message(let s): s
     }
   }
