@@ -73,10 +73,12 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private struct AISelection {
     let title: String
     let choices: [String]
+    var labels: [String: String] = [:]
     var selected: String
     let confirm: (String) -> Void
   }
   private var aiSelection: AISelection?
+  private weak var selectionScroll: UIScrollView?
   private var voiceRequest: UUID?
   private var voiceSession: UUID?
   private var voiceAnchor: VoiceInsertionAnchor?
@@ -1317,31 +1319,72 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     content.append(dismiss)
     addPanel(content).accessibilityIdentifier = "keyboardPrompt"
   }
+  private func styleAIButton(_ button: InputKey, size: CGFloat = 13, radius: CGFloat = 14, selected: Bool = false) {
+    button.titleLabel?.font = .systemFont(ofSize: size, weight: selected ? .semibold : .medium)
+    button.titleLabel?.lineBreakMode = .byTruncatingTail
+    button.textPadding = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)
+    button.layer.cornerRadius = radius
+    button.backgroundColor = color(dark ? 0x4E3E45 : 0xFFF0F5)
+    button.setTitleColor(selected ? .white : ink, for: .normal)
+    if selected { button.applyGradient([accent, color(0xFFA07A)]) }
+  }
   private func selectionPanel(_ selection: AISelection) {
-    var views: [UIView] = [label(selection.title, size: 17, bold: true)]
+    let scroll = UIScrollView()
+    let close = key("×") { [weak self] in self?.aiSelection = nil; self?.render() }
+    styleAIButton(close, size: 20, radius: compact ? 13 : 17)
+    close.accessibilityLabel = "取消"
+    close.widthAnchor.constraint(equalToConstant: compact ? 26 : 34).isActive = true
+    let heading = UIStackView(arrangedSubviews: [label(selection.title, size: 17, bold: true), close])
+    heading.heightAnchor.constraint(equalToConstant: compact ? 26 : 34).isActive = true
+    let grid = UIStackView()
+    grid.axis = .vertical
+    grid.spacing = compact ? 5 : 9
     for start in stride(from: 0, to: selection.choices.count, by: 3) {
       let line = UIStackView()
-      line.spacing = 6; line.distribution = .fillEqually
-      for name in selection.choices[start..<min(start+3,selection.choices.count)] {
-        let button = key(name, special: true, primary: name == selection.selected) { [weak self] in
-          self?.aiSelection?.selected = name; self?.render()
+      line.spacing = grid.spacing
+      line.distribution = .fillEqually
+      for name in selection.choices[start..<min(start + 3, selection.choices.count)] {
+        let chosen = name == selection.selected
+        let button = key(selection.labels[name] ?? name) { [weak self, weak scroll] in
+          guard let self else { return }
+          let offset = scroll?.contentOffset ?? .zero
+          aiSelection?.selected = name
+          render()
+          view.layoutIfNeeded()
+          selectionScroll?.setContentOffset(offset, animated: false)
         }
+        styleAIButton(button, selected: chosen)
+        if chosen { button.accessibilityTraits.insert(.selected) }
         button.accessibilityIdentifier = "aiSelection." + name
         line.addArrangedSubview(button)
       }
-      line.heightAnchor.constraint(equalToConstant: compact ? 28 : 40).isActive = true
-      views.append(line)
+      while line.arrangedSubviews.count < 3 { line.addArrangedSubview(UIView()) }
+      line.heightAnchor.constraint(equalToConstant: compact ? 28 : 52).isActive = true
+      grid.addArrangedSubview(line)
     }
-    let confirm = key("确认", primary: true) { [weak self] in
+    selectionScroll = scroll
+    scroll.addSubview(grid)
+    grid.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      grid.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+      grid.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+      grid.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+      grid.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+      grid.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+    ])
+    let confirm = key("确认 · " + (selection.labels[selection.selected] ?? selection.selected)) { [weak self] in
       guard let self, let selection = aiSelection else { return }
-      selection.confirm(selection.selected); aiSelection = nil; render()
+      aiSelection = nil
+      selection.confirm(selection.selected)
+      render()
     }
-    let cancel = key("取消", special: true) { [weak self] in self?.aiSelection = nil; self?.render() }
-    let actions = UIStackView(arrangedSubviews: [cancel,confirm])
-    actions.distribution = .fillEqually; actions.spacing = 8
-    actions.heightAnchor.constraint(equalToConstant: compact ? 28 : 40).isActive = true
-    views.append(actions)
-    addPanel(views, spacing: compact ? 4 : 8)
+    styleAIButton(confirm, radius: compact ? 15 : 21, selected: true)
+    confirm.accessibilityIdentifier = "aiSelectionConfirm"
+    confirm.heightAnchor.constraint(equalToConstant: compact ? 30 : 42).isActive = true
+    let hint = selection.title == "聊天对象" ? "选择你要和谁说话"
+      : selection.title == "话术风格" ? "选择你想用的表达风格" : "选择这次使用的知识库"
+    addPanel([heading, label(hint, size: 12, color: muted), scroll, confirm],
+      spacing: compact ? 4 : 10, inset: compact ? 10 : 14, spacer: false)
   }
   private func aiControls(includeRelation: Bool) -> UIStackView {
     let controls = UIStackView()
@@ -1350,6 +1393,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     controls.heightAnchor.constraint(equalToConstant: compact ? 28 : 36).isActive = true
     if includeRelation {
       let button = key("对象：" + relation + " ▾", special: true) {}
+      styleAIButton(button, size: 12)
       button.accessibilityIdentifier = "aiRelationSelector"
       button.pressed = { [weak self] in
         guard let self else { return }
@@ -1359,6 +1403,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       controls.addArrangedSubview(button)
     }
     let style = key("风格：" + activeStyle + " ▾", special: true) {}
+    styleAIButton(style, size: 12)
     style.accessibilityIdentifier = "aiStyleSelector"
     style.pressed = { [weak self] in
       guard let self else { return }
@@ -1369,8 +1414,11 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       render()
     }
     controls.addArrangedSubview(style)
-    let knowledge = key((try? KnowledgeLibrary.shared.read().selectedTitle) ?? "读取失败", special: true) {}
+    let knowledgeTitle = (try? KnowledgeLibrary.shared.read().selectedTitle) ?? "读取失败"
+    let knowledge = key(knowledgeTitle + " ▾") {}
+    knowledge.accessibilityLabel = "知识库：" + knowledgeTitle
     knowledge.accessibilityIdentifier = "aiKnowledge"
+    styleAIButton(knowledge, size: 12)
     configureKnowledgeSelector(knowledge)
     controls.addArrangedSubview(knowledge)
     return controls
@@ -1449,21 +1497,27 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       row([key("按当前风格重新优化", primary: true) { [weak self] in self?.generate() }], height: 32)
     }
   }
-  private func configureKnowledgeSelector(_ button: UIButton) {
+  private func configureKnowledgeSelector(_ button: InputKey) {
+    button.pressed = { [weak self] in self?.showKnowledgeSelection() }
+  }
+  private func showKnowledgeSelection() {
     do {
       let state = try KnowledgeLibrary.shared.read()
       let choices: [(String?, String)] = [(nil, "未选择知识库")] + state.documents.filter(\.enabled).map { ($0.id, $0.title) }
-      button.menu = UIMenu(title: "选择知识库", children: choices.map { id, title in
-        UIAction(title: title, state: state.selectedDocument?.id == id ? .on : .off) { [weak self] _ in
-          guard let self else { return }
-          do {
-            try KnowledgeLibrary.shared.select(id)
-            cancelWork(); resultKnowledge = nil; options = []; render()
-          } catch { showError(error.localizedDescription) }
-        }
-      })
-    } catch { button.menu = UIMenu(children: [UIAction(title: "读取失败，请在 App 中检查资料", attributes: .disabled, handler: { _ in })]) }
-    button.showsMenuAsPrimaryAction = true
+      let keys = choices.indices.map { String($0) }
+      let labels = Dictionary(uniqueKeysWithValues: zip(keys, choices.map { $0.1 }))
+      let selected = choices.firstIndex { $0.0 == state.selectedDocument?.id } ?? 0
+      aiSelection = AISelection(title: "选择知识库", choices: keys, labels: labels, selected: keys[selected]) { [weak self] value in
+        guard let self, let index = Int(value), choices.indices.contains(index) else { return }
+        do {
+          try KnowledgeLibrary.shared.select(choices[index].0)
+          cancelWork()
+          resultKnowledge = nil
+          options = []
+        } catch { showError(error.localizedDescription) }
+      }
+      render()
+    } catch { showError("读取失败，请在 App 中检查资料") }
   }
   private func startNewPolishDraft() {
     guard editingLocalText else { return }
