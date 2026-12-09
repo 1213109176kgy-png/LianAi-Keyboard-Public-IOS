@@ -395,7 +395,16 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     defer {
       if height?.constant != renderingHeight { height?.constant = renderingHeight }
     }
-    view.backgroundColor = bg
+    // Let the system keyboard material continue through our content on Liquid
+    // Glass systems. An opaque rectangle here leaves the host's rounded cap
+    // exposed above a straight seam in TextEditor and some game input hosts.
+    if #available(iOS 26.0, *) {
+      view.backgroundColor = .clear
+      view.isOpaque = false
+    } else {
+      view.backgroundColor = bg
+      view.isOpaque = true
+    }
     if ["键盘", "超会说"].contains(mode), inlinePrompt == nil, !aiGuide,
       aiSelection == nil, !loading, options.isEmpty, !expanded, !emoji, symbolPage == nil,
       !numberPad, !punctuation, !kaomoji {
