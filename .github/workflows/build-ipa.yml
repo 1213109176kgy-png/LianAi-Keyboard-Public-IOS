@@ -1,0 +1,39 @@
+name: Build iOS IPA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore Rime frameworks
+        run: bash scripts/ensure_rime_vendor.sh fetch
+      - name: Generate project
+        run: python3 scripts/generate_project.py
+      - name: Build device application
+        run: |
+          set -eo pipefail
+          xcodebuild -version
+          xcodebuild -project LianAiKeyboard.xcodeproj -scheme LianAiKeyboard -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tee build.log
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          mkdir -p dist/Payload
+          cp -R build/Build/Products/Release-iphoneos/LianAiKeyboard.app dist/Payload/
+          test -d dist/Payload/LianAiKeyboard.app/PlugIns
+          cd dist
+          ditto -c -k --keepParent Payload LianAiKeyboard-unsigned.ipa
+          rm -rf Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LianAiKeyboard-unsigned-IPA
+          path: dist/*.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-build-log
+          path: build.log
