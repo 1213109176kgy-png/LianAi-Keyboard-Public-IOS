@@ -1,39 +1,63 @@
 name: Build iOS IPA
 on:
+  push:
+    branches: [sync/android-v1.6.14]
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   ipa:
+    if: github.ref == 'refs/heads/sync/android-v1.6.14'
     runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Restore Rime frameworks
         run: bash scripts/ensure_rime_vendor.sh fetch
       - name: Generate project
         run: python3 scripts/generate_project.py
-      - name: Build device application
-        run: |
-          set -eo pipefail
-          xcodebuild -version
-          xcodebuild -project LianAiKeyboard.xcodeproj -scheme LianAiKeyboard -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tee build.log
-      - name: Package unsigned IPA
+      - name: Install development signing identity
+        env:
+          P12_BASE64: ${{ secrets.IOS_DEV_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_DEV_P12_PASSWORD }}
         run: |
           set -euo pipefail
-          mkdir -p dist/Payload
-          cp -R build/Build/Products/Release-iphoneos/LianAiKeyboard.app dist/Payload/
-          test -d dist/Payload/LianAiKeyboard.app/PlugIns
-          cd dist
-          ditto -c -k --keepParent Payload LianAiKeyboard-unsigned.ipa
-          rm -rf Payload
+          umask 077
+          p12="$RUNNER_TEMP/development.p12"
+          trap 'rm -f "$p12"' EXIT
+          printf '%s' "$P12_BASE64" | base64 -D > "$p12"
+          keychain="$RUNNER_TEMP/ios-development.keychain-db"
+          password="$(openssl rand -hex 32)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+      - name: Prepare development provisioning profiles
+        env:
+          APP_PROFILE_BASE64: ${{ secrets.IOS_DEV_APP_PROFILE_BASE64 }}
+          KEYBOARD_PROFILE_BASE64: ${{ secrets.IOS_DEV_KEYBOARD_PROFILE_BASE64 }}
+        run: python3 scripts/prepare_development_signing.py
+      - name: Archive, export and verify development IPA
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/LianAiKeyboard.xcarchive"
+          xcodebuild -quiet -project LianAiKeyboard.xcodeproj -scheme LianAiKeyboard \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -xcconfig "$RUNNER_TEMP/Development.xcconfig" -archivePath "$archive" archive
+          xcodebuild -exportArchive -archivePath "$archive" \
+            -exportOptionsPlist "$RUNNER_TEMP/DevelopmentExport.plist" -exportPath "$RUNNER_TEMP/export"
+          ipa="$RUNNER_TEMP/export/LianAiKeyboard.ipa"
+          python3 scripts/verify_ios_package.py "$ipa"
+          mkdir -p dist
+          cp "$ipa" dist/LianAiKeyboard-development.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: LianAiKeyboard-unsigned-IPA
-          path: dist/*.ipa
+          name: LianAiKeyboard-development-IPA
+          path: dist/LianAiKeyboard-development.ipa
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: ios-build-log
-          path: build.log
