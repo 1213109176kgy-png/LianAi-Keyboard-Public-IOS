@@ -4,7 +4,7 @@ import LianAiCore
 
 @MainActor
 final class KeyboardSetupTests: XCTestCase {
-  func testCompletionRequiresCurrentKeyboardReceiptAndPersistsAcrossLaunches() throws {
+  func testCompletionRequiresCurrentKeyboardReceiptAndPersistsAcrossLaunches() async throws {
     let suite = "keyboard.setup.tests." + UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -37,7 +37,7 @@ final class KeyboardSetupTests: XCTestCase {
     reinstalled.prepare()
     XCTAssertFalse(reinstalled.isComplete)
   }
-  func testMissingSharedContainerCannotFalselyCompleteSetup() throws {
+  func testMissingSharedContainerCannotFalselyCompleteSetup() async throws {
     let suite = "keyboard.setup.tests." + UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -46,7 +46,7 @@ final class KeyboardSetupTests: XCTestCase {
     XCTAssertFalse(setup.isComplete)
     XCTAssertFalse(setup.error.isEmpty)
   }
-  func testSettingsRoundTripSurvivesProcessRestartWithoutLosingChallenge() throws {
+  func testSettingsRoundTripSurvivesProcessRestartWithoutLosingChallenge() async throws {
     let suite = "keyboard.setup.tests." + UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -248,8 +248,12 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     updateDocument()
     refreshSetupVerification()
   }
+  private var setupVerificationContext: String {
+    let proxy = textDocumentProxy
+    return (proxy.documentContextBeforeInput ?? "") + (proxy.selectedText ?? "") + (proxy.documentContextAfterInput ?? "")
+  }
   private func refreshSetupVerification() {
-    let isSetup = KeyboardSetupInputProof.isRequest(textDocumentProxy.documentContextBeforeInput ?? "")
+    let isSetup = KeyboardSetupInputProof.isRequest(setupVerificationContext)
     if isSetup != showingSetupVerification {
       showingSetupVerification = isSetup
       if isSetup {
@@ -292,6 +296,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     guard inputActive else { return }
     if voiceRequest != nil && voiceAnchor != voiceInsertionAnchor() { cancelVoice() }
     tracker.invalidate()
+    refreshSetupVerification()
   }
   private func color(_ rgb: UInt32) -> UIColor {
     UIColor(
@@ -428,9 +433,11 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       renderingHeight = compact ? 136 : 170
       height?.constant = renderingHeight
       let verify = key("验证权限", primary: true) { [weak self] in
-        guard let self, let request = textDocumentProxy.documentContextBeforeInput,
-          KeyboardSetupInputProof.isRequest(request) else { return }
-        textDocumentProxy.insertText(hasFullAccess ? ":YES" : ":NO")
+        guard let self, KeyboardSetupInputProof.isRequest(setupVerificationContext) else { return }
+        let proxy = textDocumentProxy
+        let tailLength = (proxy.selectedText?.count ?? 0) + (proxy.documentContextAfterInput?.count ?? 0)
+        if tailLength > 0 { proxy.adjustTextPosition(byCharacterOffset: tailLength) }
+        proxy.insertText(hasFullAccess ? ":YES" : ":NO")
       }
       verify.accessibilityIdentifier = "keyboardVerifyAccess"
       row([verify], height: 44)

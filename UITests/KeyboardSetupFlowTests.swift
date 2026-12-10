@@ -90,7 +90,7 @@ final class KeyboardSetupFlowTests: XCTestCase {
     app.buttons["keyboardSetupActivate"].tap()
     chooseKeyboard(app)
     let verify = app.buttons["keyboardVerifyAccess"]
-    XCTAssertTrue(verify.waitForExistence(timeout: 10))
+    XCTAssertTrue(verify.waitForExistence(timeout: 10), app.debugDescription)
     verify.tap()
     XCTAssertTrue(app.staticTexts["已切换到恋爱键盘，但「允许完全访问」还未开启。"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.staticTexts["keyboardSetupComplete"].exists)
