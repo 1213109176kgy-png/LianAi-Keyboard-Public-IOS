@@ -65,7 +65,7 @@ extension ParityTests {
     settings.endpoint = Endpoint()
     settings.endpoint?.url = "https://api.example.com/v1"
     settings.endpoint?.model = "test"
-    let result = try await api.processVoice(text: "明天见", mode: "翻译", style: "聊天自然", settings: settings, key: "fixture", token: nil, style: "温柔")
+    let result = try await api.processVoice(text: "明天见", mode: "翻译", style: "聊天自然", settings: settings, key: "fixture", token: nil)
     XCTAssertEqual(result, "See you tomorrow.")
     let request = await transport.last()!
     let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
