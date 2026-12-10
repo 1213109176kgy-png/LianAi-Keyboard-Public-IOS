@@ -71,6 +71,18 @@ public final class SharedStore: ObservableObject {
     pending = nil
     prepared = nil
   }
+  /// Only call after the server confirms permanent deletion. Invalidate the
+  /// shared identity first, even if Keychain cleanup subsequently fails.
+  public func forgetDeletedAccount() throws {
+    user = nil
+    defaults.removeObject(forKey: "user.v1")
+    pending = nil
+    prepared = nil
+    settings.history = []
+    settings.clipboard = []
+    settings.aiConsent = false
+    try vault.write("", key: "token")
+  }
   public var pending: PendingPurchase? {
     get {
       let p = Self.read(PendingPurchase.self, key: "pending.v1", defaults: defaults)

@@ -61,6 +61,17 @@ public actor APIClient {
     _ = try await send(
       OK.self, url: base.appendingPathComponent("auth/logout"), token: token, body: [:])
   }
+  public func deleteAccount(token: String, password: String) async throws {
+    guard !token.isEmpty else { throw ClientError.message("请先登录") }
+    guard !password.isEmpty, password.utf16.count <= 64 else {
+      throw ClientError.message("请输入当前账号密码")
+    }
+    struct Response: Decodable, Sendable { var ok: Bool; var deleted: Bool }
+    let response = try await send(
+      Response.self, url: base.appendingPathComponent("auth/delete-account"), token: token,
+      body: ["password": password, "confirmation": "DELETE"])
+    guard response.ok && response.deleted else { throw ClientError.message("无法确认账号是否已注销") }
+  }
   public func changePassword(token: String, oldPassword: String, newPassword: String) async throws {
     guard !token.isEmpty else { throw ClientError.message("请先登录") }
     guard !oldPassword.isEmpty, oldPassword.utf16.count <= 64 else {

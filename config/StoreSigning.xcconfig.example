@@ -1,0 +1,7 @@
+// Used only by scripts/archive_app_store.sh; keep normal device signing unchanged.
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = Apple Distribution
+LIANAI_STORE_PROFILE_LianAiKeyboard = LianAi Main AppStore 20261122
+LIANAI_STORE_PROFILE_LianAiKeyboardExtension = LianAi Keyboard AppStore 20261122
+PROVISIONING_PROFILE_SPECIFIER = $(LIANAI_STORE_PROFILE_$(TARGET_NAME))

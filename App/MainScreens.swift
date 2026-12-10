@@ -92,6 +92,10 @@ struct ProfileScreen: View {
           ActionRow(title: "修改密码", detail: "验证旧密码后设置新密码", icon: "shield_check") {
             model.dialog = .changePassword
           }.accessibilityIdentifier("changePasswordEntry")
+          Divider()
+          ActionRow(title: "注销账号", detail: "永久删除账号及关联数据", destructive: true) {
+            model.dialog = .deleteAccount
+          }.accessibilityIdentifier("deleteAccountEntry")
         }
       }
       SectionLabel("功能与设置")
@@ -242,6 +246,57 @@ struct LoginDialog: View {
       model.notice("已登录 \(session.user.displayPhone)")
       await model.refreshSubscription()
     } catch { self.error = error.localizedDescription }
+  }
+}
+
+struct DeleteAccountDialog: View {
+  @EnvironmentObject private var model: AppModel
+  @EnvironmentObject private var store: SharedStore
+  @State private var password = ""
+  @State private var busy = false
+  @State private var error = ""
+  @State private var confirming = false
+  var body: some View {
+    DialogCard(title: "注销账号", subtitle: "永久删除，无法恢复") {
+      Hint("将注销此手机号在本服务中的账号（含共用账号的其他客户端），删除账号资料、登录会话、订阅权益、使用记录及本机历史。已有订单和交易凭证保留用于对账；注销不自动退款。请先处理进行中的订单，并确认不再需要剩余权益。")
+      Hint("离线键盘仍可使用。自配模型、个人词库与知识库是本机独立资料，可在对应页面自行删除。")
+      Field(title: "当前账号密码", text: $password, secure: true)
+        .textContentType(.password).disabled(busy).accessibilityIdentifier("deleteAccountPassword")
+      if !error.isEmpty {
+        Text(error).font(.system(size: 12)).foregroundStyle(.red)
+          .accessibilityIdentifier("deleteAccountError")
+      }
+      LAButton(title: busy ? "正在注销…" : "永久注销账号", busy: busy) {
+        guard !password.isEmpty else { error = "请输入当前账号密码"; return }
+        confirming = true
+      }.accessibilityIdentifier("deleteAccountSubmit")
+      LAButton(title: "取消", filled: false) { model.dialog = nil }.disabled(busy)
+    }.alert("确认永久注销账号？", isPresented: $confirming) {
+      Button("取消", role: .cancel) {}
+      Button("永久注销", role: .destructive) { Task { await submit() } }
+    } message: {
+      Text("账号及关联数据删除后无法恢复，剩余权益将失效。此操作不是退出登录。")
+    }
+  }
+  private func submit() async {
+    guard !busy, let token = store.token() else { error = "请先登录"; return }
+    busy = true
+    error = ""
+    defer { busy = false }
+    do {
+      try await APIClient.shared.deleteAccount(token: token, password: password)
+      guard store.token() == token else { return }
+      // Never leave a deleted identity usable when the Keychain is unavailable.
+      var cleanupFailed = false
+      do { try store.forgetDeletedAccount() } catch { cleanupFailed = true }
+      model.subscription = nil
+      model.subscriptionFailed = false
+      password = ""
+      model.dialog = nil
+      model.notice(cleanupFailed ? "账号已注销，登录已失效；安全存储清理失败，请重启 App" : "账号已永久注销")
+    } catch {
+      if store.token() == token { self.error = error.localizedDescription }
+    }
   }
 }
 

@@ -36,6 +36,8 @@ xcodebuild -project LianAiKeyboard.xcodeproj -scheme LianAiKeyboard \
 
 ## 真机签名
 
+App Store 发布证书、两端发布描述文件及本机归档导出命令见 [App Store 发布签名配置](docs/AppStore发布签名配置.md)。
+
 当前公司团队使用 `group.com.bahuang.lianai.keyboard`，两份开发描述文件及本地验证说明见[公司团队签名配置](docs/公司团队签名配置.md)。
 
 分发 IPA 前须按[IPA 签名校验](docs/IPA签名校验.md)逐个验证键盘扩展和内部资源包；只验证主 App 不足以确认安装包可安装。
@@ -111,3 +113,7 @@ scripts/ / config/         项目生成、依赖恢复、签名示例、来源�
 ```
 
 本项目整体按 GPL-3.0-or-later 分发，Universe 代码保留 MIT 许可。具体来源及修改说明见 [第三方声明](THIRD_PARTY_NOTICES.md)，数据处理见 [隐私说明](PRIVACY.md)。
+
+## 账号注销与审核补充（2026-12-02）
+
+登录后可在「个人中心 → 账号设置 → 注销账号」永久删除共用账号，需当前密码及二次确认。配套服务端增量见 `backend/`；支付流程未调整。审核整改、验证结果及尚需提供的真机材料见 [整改记录](docs/app-store/2026-12-02-remediation.md)。

@@ -24,3 +24,9 @@ config/FriendNamespace.json
 .env
 .env.local
 .env.*.local
+
+config/StoreSigning.xcconfig
+config/ExportOptions-AppStore.plist
+*.key
+*.certSigningRequest
+*.csr
