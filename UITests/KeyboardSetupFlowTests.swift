@@ -19,11 +19,23 @@ final class KeyboardSetupFlowTests: XCTestCase {
       if settings.navigationBars["设置"].exists || settings.navigationBars["Settings"].exists { break }
       if settings.navigationBars.buttons.firstMatch.exists { settings.navigationBars.buttons.firstMatch.tap() }
     }
-    if !find(["通用", "General"]).isHittable { settings.swipeUp() }
-    find(["通用", "General"]).tap()
-    if !find(["键盘", "Keyboard"]).isHittable { settings.swipeUp() }
-    find(["键盘", "Keyboard"]).tap()
+    let general = find(["通用", "General"])
+    for _ in 0..<5 {
+      if general.isHittable { break }
+      settings.swipeUp()
+    }
+    XCTAssertTrue(general.isHittable, settings.debugDescription)
+    general.tap()
+    let keyboardID = settings.descendants(matching: .any)
+      .matching(identifier: "com.apple.settings.general.keyboard").firstMatch
+    let keyboardLabel = find(["键盘", "Keyboard"])
     let keyboards = settings.descendants(matching: .any).matching(identifier: "KEYBOARDS").firstMatch
+    for _ in 0..<5 {
+      if keyboards.exists { break }
+      if keyboardID.isHittable { keyboardID.tap(); break }
+      if keyboardLabel.isHittable { keyboardLabel.tap(); break }
+      settings.swipeUp()
+    }
     XCTAssertTrue(keyboards.waitForExistence(timeout: 5), settings.debugDescription)
     keyboards.tap()
     if !find(["恋爱键盘"]).exists {
