@@ -24,18 +24,22 @@ jobs:
         run: |
           swift test --package-path Packages/LianAiCore
           swift test --package-path Packages/KeyboardCore
-      # Explicit diagnostic builds still run core tests and verify the signed IPA.
       - name: Test keyboard and setup on iPhone Simulator
-        if: "!contains(github.event.head_commit.message, '[device-diagnostic]')"
         timeout-minutes: 20
+        env:
+          DEVICE_DIAGNOSTIC: ${{ contains(github.event.head_commit.message, '[device-diagnostic]') }}
         run: |
           set -euo pipefail
           device_id="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; devices = json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime, entries in reversed(list(devices.items())) if ".iOS-" in runtime for d in entries if d["name"].startswith("iPhone")))' )"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
+          tests=(-only-testing:LianAiKeyboardTests)
+          if [[ "$DEVICE_DIAGNOSTIC" != true ]]; then
+            tests+=(-only-testing:LianAiKeyboardUITests/KeyboardSetupFlowTests)
+          fi
           xcodebuild -project LianAiKeyboard.xcodeproj -scheme LianAiKeyboard \
             -configuration Debug -destination "platform=iOS Simulator,id=$device_id" \
             -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 360 -resultBundlePath "$RUNNER_TEMP/keyboard-tests.xcresult" \
-            -only-testing:LianAiKeyboardTests -only-testing:LianAiKeyboardUITests/KeyboardSetupFlowTests \
+            "${tests[@]}" \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO test
       - name: Upload simulator test results on failure
         if: failure()
