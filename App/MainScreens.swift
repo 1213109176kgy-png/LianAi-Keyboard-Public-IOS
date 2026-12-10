@@ -103,7 +103,7 @@ struct ProfileScreen: View {
           model.navigate(.settings)
         }
         Divider()
-        ActionRow(title: "键盘效果预览", detail: "进入试用页体验完整键盘", icon: "keyboard") { model.tab(.test) }
+        ActionRow(title: "键盘管理", detail: "快速切换九宫格和 26 键", icon: "keyboard") { model.navigate(.management) }
         Divider()
         ActionRow(title: "使用指引", detail: "查看键盘与 AI 功能说明", icon: "book_open") {
           model.navigate(.guide)

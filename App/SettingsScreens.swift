@@ -84,14 +84,14 @@ struct KeyboardSettingsScreen: View {
         value: binding(\.predictionLearning))
     case .management:
       Card(spacing: 0) {
-        OperationGuide(text: "选择每次调出输入法时最先显示的模式\n未开启的模式不会出现在可选列表中")
-        SettingTitle("每次调出默认模式")
-        ChoiceField(title: "每次调出默认模式", choices: ["默认（上次使用的模式）", "超会说", "拼音", "英文", "帮你回"], value: binding(\.startup))
-      }
-      Card(spacing: 0) {
         OperationGuide(text: "选择 26 键全键盘或九宫格拼音\n切换后在下一次打开键盘时应用")
         SettingTitle("中文主键盘")
         Segments(labels: ["26键全键盘拼音", "九宫格拼音"], value: binding(\.layout))
+      }
+      Card(spacing: 0) {
+        OperationGuide(text: "选择每次调出输入法时最先显示的模式\n未开启的模式不会出现在可选列表中")
+        SettingTitle("每次调出默认模式")
+        ChoiceField(title: "每次调出默认模式", choices: ["默认（上次使用的模式）", "超会说", "拼音", "英文", "帮你回"], value: binding(\.startup))
       }
       Card(spacing: 0) {
         OperationGuide(text: "点击符号可编辑\n长按右侧拖动柄可调整符号顺序\n九宫格逗号键的弹出面板会按此顺序显示")

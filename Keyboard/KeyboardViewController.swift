@@ -67,19 +67,17 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     let message: String
     let confirmTitle: String?
     let confirm: (() -> Void)?
-    let dismissTitle: String
+    let dismissTitle: String?
   }
   private var inlinePrompt: InlinePrompt?
   private struct AISelection {
     let title: String
     let choices: [String]
     var labels: [String: String] = [:]
-    var commitsOnTap = false
-    var selected: String
+    let selected: String
     let confirm: (String) -> Void
   }
   private var aiSelection: AISelection?
-  private weak var selectionScroll: UIScrollView?
   private var voiceRequest: UUID?
   private var voiceSession: UUID?
   private var voiceAnchor: VoiceInsertionAnchor?
@@ -195,7 +193,12 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       settings.startup == "默认（上次使用的模式）"
       ? UserDefaults.standard.string(forKey: "lastMode") ?? "键盘"
       : settings.startup == "超会说" || settings.startup == "帮你回" ? settings.startup : "键盘"
-    english = settings.startup == "默认（上次使用的模式）" ? UserDefaults.standard.bool(forKey: "lastEnglish") : settings.startup == "英文"
+    let defaultsForLayout = UserDefaults.standard
+    let previousLayout = defaultsForLayout.string(forKey: "lastAppliedPinyinLayout")
+    let layoutChanged = previousLayout.map { $0 != settings.layout } ?? false
+    defaultsForLayout.set(settings.layout, forKey: "lastAppliedPinyinLayout")
+    english = !layoutChanged && (settings.startup == "默认（上次使用的模式）"
+      ? defaultsForLayout.bool(forKey: "lastEnglish") : settings.startup == "英文")
     numberPad = false
     symbolPage = nil
     emoji = false
@@ -245,6 +248,18 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     let identifier = currentDocument
     if document != identifier || identifier == nil {
       document = identifier
+      let previousLayout = settings.layout
+      store.reload()
+      let layoutChanged = settings.layout != previousLayout
+      if layoutChanged {
+        UserDefaults.standard.set(settings.layout, forKey: "lastAppliedPinyinLayout")
+        english = false
+        numberPad = false
+        symbolPage = nil
+        emoji = false
+        punctuation = false
+        rime.start(nineKey: settings.layout == "九宫格拼音")
+      }
       cancelVoice()
       inlinePrompt = nil
       tracker.invalidate()
@@ -254,6 +269,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       predictionTokens = []
       cancelWork()
       options = []
+      if layoutChanged { render() }
     }
   }
   override func selectionDidChange(_ textInput: (any UITextInput)?) {
@@ -1139,7 +1155,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
           return key(c) { [weak self] in self?.insert(c) }
         })
     }
-    row([
+    let controls = [
       key(numberPad ? "123" : english ? "EN" : "拼", special: true) { [weak self] in
         self?.symbolPage = nil
         self?.render()
@@ -1150,7 +1166,12 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       key("›", special: true) { [weak self] in
         self?.symbolPage = (page + 1) % 3; self?.render()
       }, spaceKey(), deleteKey(), enterKey(),
-    ])
+    ]
+    row(controls, equal: false)
+    let space = controls[3]
+    for (index, ratio) in [(0, 0.34), (1, 0.28), (2, 0.28), (4, 0.45), (5, 0.55)] {
+      controls[index].widthAnchor.constraint(equalTo: space.widthAnchor, multiplier: ratio).isActive = true
+    }
   }
 
   private let emojis = KeyboardPalette.emojis
@@ -1299,7 +1320,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     return card
   }
   private func showPrompt(_ title: String, message: String, confirmTitle: String? = nil,
-    dismissTitle: String = "关闭", confirm: (() -> Void)? = nil) {
+    dismissTitle: String? = "关闭", confirm: (() -> Void)? = nil) {
     inlinePrompt = InlinePrompt(title: title, message: message, confirmTitle: confirmTitle,
       confirm: confirm, dismissTitle: dismissTitle)
     render()
@@ -1316,17 +1337,20 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       button.heightAnchor.constraint(equalToConstant: 44).isActive = true
       content.append(button)
     }
-    let dismiss = key(prompt.dismissTitle, special: true) { [weak self] in
-      self?.inlinePrompt = nil
-      self?.render()
+    if let dismissTitle = prompt.dismissTitle {
+      let dismiss = key(dismissTitle, special: true) { [weak self] in
+        self?.inlinePrompt = nil
+        self?.render()
+      }
+      dismiss.accessibilityIdentifier = "keyboardPromptDismiss"
+      dismiss.heightAnchor.constraint(equalToConstant: 44).isActive = true
+      content.append(dismiss)
     }
-    dismiss.accessibilityIdentifier = "keyboardPromptDismiss"
-    dismiss.heightAnchor.constraint(equalToConstant: 44).isActive = true
-    content.append(dismiss)
     addPanel(content).accessibilityIdentifier = "keyboardPrompt"
   }
   private func styleAIButton(_ button: InputKey, size: CGFloat = 13, radius: CGFloat = 14, selected: Bool = false) {
     button.titleLabel?.font = .systemFont(ofSize: size, weight: selected ? .semibold : .medium)
+    button.titleLabel?.textAlignment = .center
     button.titleLabel?.lineBreakMode = .byTruncatingTail
     button.textPadding = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)
     button.layer.cornerRadius = radius
@@ -1351,30 +1375,21 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       line.distribution = .fillEqually
       for name in selection.choices[start..<min(start + 3, selection.choices.count)] {
         let chosen = name == selection.selected
-        let button = key(selection.labels[name] ?? name) { [weak self, weak scroll] in
+        let button = key(selection.labels[name] ?? name) { [weak self] in
           guard let self else { return }
-          if selection.commitsOnTap {
-            aiSelection = nil
-            selection.confirm(name)
-            render()
-            return
-          }
-          let offset = scroll?.contentOffset ?? .zero
-          aiSelection?.selected = name
+          aiSelection = nil
+          selection.confirm(name)
           render()
-          view.layoutIfNeeded()
-          selectionScroll?.setContentOffset(offset, animated: false)
         }
         styleAIButton(button, selected: chosen)
         if chosen { button.accessibilityTraits.insert(.selected) }
-        if !selection.commitsOnTap { button.accessibilityIdentifier = "aiSelection." + name }
+        if selection.labels.isEmpty { button.accessibilityIdentifier = "aiSelection." + name }
         line.addArrangedSubview(button)
       }
       while line.arrangedSubviews.count < 3 { line.addArrangedSubview(UIView()) }
       line.heightAnchor.constraint(equalToConstant: compact ? 28 : 52).isActive = true
       grid.addArrangedSubview(line)
     }
-    selectionScroll = scroll
     scroll.addSubview(grid)
     grid.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
@@ -1384,22 +1399,13 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       grid.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
       grid.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
     ])
-    let confirm = key("确认 · " + (selection.labels[selection.selected] ?? selection.selected)) { [weak self] in
-      guard let self, let selection = aiSelection else { return }
-      aiSelection = nil
-      selection.confirm(selection.selected)
-      render()
-    }
-    styleAIButton(confirm, radius: compact ? 15 : 21, selected: true)
-    confirm.accessibilityIdentifier = "aiSelectionConfirm"
-    confirm.heightAnchor.constraint(equalToConstant: compact ? 30 : 42).isActive = true
     let hint = selection.title == "聊天对象" ? "选择你要和谁说话"
       : selection.title == "话术风格" ? "选择你想用的表达风格" : "选择这次使用的知识库"
     let items = [heading, label(hint, size: 12, color: muted), scroll] as [UIView]
-    addPanel(selection.commitsOnTap ? items : items + [confirm],
+    addPanel(items,
       spacing: compact ? 4 : 10, inset: compact ? 10 : 14, spacer: false)
   }
-  private func aiSelector(_ caption: String, value: String, stacked: Bool) -> InputKey {
+  private func aiSelector(_ caption: String, value: String) -> InputKey {
     let button = key("") {}
     styleAIButton(button, radius: 12)
     button.accessibilityLabel = caption + "：" + value
@@ -1412,13 +1418,17 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 8, weight: .semibold)))
     arrow.tintColor = current.textColor
     arrow.contentMode = .center
-    arrow.widthAnchor.constraint(equalToConstant: 9).isActive = true
-    let valueRow = UIStackView(arrangedSubviews: [current, arrow])
-    valueRow.spacing = 4
-    if !stacked { current.textAlignment = .right }
+    let arrowWidth: CGFloat = 11
+    arrow.widthAnchor.constraint(equalToConstant: arrowWidth).isActive = true
+    let balance = UIView()
+    balance.widthAnchor.constraint(equalToConstant: arrowWidth).isActive = true
+    let valueRow = UIStackView(arrangedSubviews: [balance, current, arrow])
+    title.textAlignment = .left
+    current.textAlignment = .center
     let content = UIStackView(arrangedSubviews: [title, valueRow])
-    content.axis = stacked ? .vertical : .horizontal
-    content.spacing = stacked ? 2 : 5
+    content.axis = .vertical
+    content.alignment = .center
+    content.spacing = 2
     content.isUserInteractionEnabled = false
     content.accessibilityElementsHidden = true
     content.translatesAutoresizingMaskIntoConstraints = false
@@ -1427,6 +1437,8 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       content.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 8),
       content.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -8),
       content.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+      valueRow.widthAnchor.constraint(equalTo: content.widthAnchor),
+      title.widthAnchor.constraint(equalTo: content.widthAnchor),
     ])
     return button
   }
@@ -1434,10 +1446,9 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     let controls = UIStackView()
     controls.spacing = 6
     controls.distribution = .fillEqually
-    controls.heightAnchor.constraint(equalToConstant: compact ? 28 : 36).isActive = true
+    controls.heightAnchor.constraint(equalToConstant: compact ? 30 : 42).isActive = true
     if includeRelation {
-      let button = key("对象：" + relation + " ▾", special: true) {}
-      styleAIButton(button, size: 12)
+      let button = aiSelector("聊天对象", value: relation)
       button.accessibilityIdentifier = "aiRelationSelector"
       button.pressed = { [weak self] in
         guard let self else { return }
@@ -1446,8 +1457,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       }
       controls.addArrangedSubview(button)
     }
-    let style = key("风格：" + activeStyle + " ▾", special: true) {}
-    styleAIButton(style, size: 12)
+    let style = aiSelector(includeRelation ? "话术风格" : "回复风格", value: activeStyle)
     style.accessibilityIdentifier = "aiStyleSelector"
     style.pressed = { [weak self] in
       guard let self else { return }
@@ -1460,7 +1470,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     controls.addArrangedSubview(style)
     let knowledgeTitle = (try? KnowledgeLibrary.shared.read().selectedTitle) ?? "读取失败"
     let displayTitle = knowledgeTitle == "狗头军师知识库" ? "狗头军师" : knowledgeTitle
-    let knowledge = aiSelector("参考知识库", value: displayTitle, stacked: includeRelation)
+    let knowledge = aiSelector("参考知识库", value: displayTitle)
     knowledge.accessibilityLabel = "参考知识库：" + knowledgeTitle
     knowledge.accessibilityIdentifier = "aiKnowledge"
     configureKnowledgeSelector(knowledge)
@@ -1503,9 +1513,9 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     addPanel([heading, label("开通会员后即可使用官方 AI。", size: 13, color: muted), member])
   }
   private func showAIKeyboardPermission() {
-    showPrompt("请开启「允许完全访问」",
-      message: "打开 iPhone「设置 → 通用 → 键盘 → 键盘 → 恋爱键盘」，开启「允许完全访问」，然后回来重试。开启后，键盘才能连接 AI 服务。",
-      confirmTitle: "查看开启方法", dismissTitle: "稍后") { [weak self] in self?.openMain("setup") }
+    showPrompt("开启「允许完全访问」",
+      message: "1. 打开 iPhone 设置，依次进入「通用 → 键盘 → 键盘」。\n\n2. 点「恋爱键盘」，打开「允许完全访问」，在弹窗中点「允许」。\n\n开启后回到聊天，重新使用 AI 功能。",
+      dismissTitle: nil)
   }
   private func resultPanel(polish: Bool) {
     // Match Android's result surface height; the panel fills the space below
@@ -1557,7 +1567,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       let keys = choices.indices.map { String($0) }
       let labels = Dictionary(uniqueKeysWithValues: zip(keys, choices.map { $0.1 }))
       let selected = choices.firstIndex { $0.0 == state.selectedDocument?.id } ?? 0
-      aiSelection = AISelection(title: "选择知识库", choices: keys, labels: labels, commitsOnTap: true, selected: keys[selected]) { [weak self] value in
+      aiSelection = AISelection(title: "选择知识库", choices: keys, labels: labels, selected: keys[selected]) { [weak self] value in
         guard let self, let index = Int(value), choices.indices.contains(index) else { return }
         do {
           try KnowledgeLibrary.shared.select(choices[index].0)
