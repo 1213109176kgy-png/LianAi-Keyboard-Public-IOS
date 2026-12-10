@@ -1,3 +1,4 @@
+import LianAiCore
 import SwiftUI
 import UIKit
 
@@ -6,6 +7,12 @@ struct KeyboardSetupScreen: View {
   @Environment(\.scenePhase) private var phase
   @ObservedObject var setup: KeyboardSetupCoordinator
   @State private var text = ""
+  @State private var verificationRequest = ""
+  @State private var showAISetup = false
+  @State private var issue = ""
+  @State private var toast = ""
+  @State private var toastID = UUID()
+  private var visibleStep: Int { setup.isComplete ? (showAISetup ? 4 : 3) : step }
   @AppStorage("keyboard.setup.guideStep") private var step = 1
   @State private var returnedAfterAdding = false
   @State private var readyToVerify = false
@@ -15,20 +22,27 @@ struct KeyboardSetupScreen: View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
-          ProgressView(value: Double(setup.isComplete ? 4 : step), total: 4)
+          ProgressView(value: Double(visibleStep), total: 4)
             .tint(LA.accent)
             .accessibilityLabel("启用进度")
           HStack {
             ForEach(1...4, id: \.self) { number in
-              Text(setup.isComplete && number < 4 ? "✓" : "\(number)")
+              Text(number < visibleStep ? "✓" : "\(number)")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(number <= step || setup.isComplete ? Color.white : LA.muted)
+                .foregroundStyle(number <= visibleStep ? Color.white : LA.muted)
                 .frame(width: 28, height: 28)
-                .background(number <= step || setup.isComplete ? LA.accent : LA.key, in: Circle())
+                .background(number <= visibleStep ? LA.accent : LA.key, in: Circle())
                 .frame(maxWidth: .infinity)
             }
           }.accessibilityHidden(true)
-          if setup.isComplete {
+          if setup.isComplete && !showAISetup {
+            Text("恋爱键盘验证成功").font(.system(size: 21, weight: .bold))
+              .accessibilityIdentifier("keyboardSetupVerified")
+            description("已切换到恋爱键盘，并确认「允许完全访问」已开启。")
+            LAButton(title: "继续设置 AI") { showAISetup = true }
+              .accessibilityIdentifier("keyboardSetupContinueToAI")
+            backLink("关闭", action: dismiss)
+          } else if setup.isComplete {
             Text("启用 AI 功能").font(.system(size: 21, weight: .bold))
               .accessibilityIdentifier("keyboardSetupComplete")
             description("恋爱键盘已启用。使用「帮你回」或「超会说」，可订阅会员套餐，也可以配置自己的大模型。")
@@ -61,15 +75,31 @@ struct KeyboardSetupScreen: View {
               backLink("验证权限") { readyToVerify = true }
               backLink("上一步") { step = 1 }
             } else {
-              description("点下方按钮，长按地球键选择「恋爱键盘」。检测到完全访问已开启后，才会完成设置。")
+              description("唤起键盘后，长按地球键选择「恋爱键盘」。如果页面没有自动继续，点键盘上的「验证权限」。")
               TextField("", text: $text)
                 .focused($focused).autocorrectionDisabled().textInputAutocapitalization(.never)
                 .frame(width: 1, height: 1).opacity(0.02).accessibilityHidden(true)
-              LAButton(title: "唤起键盘验证") { setup.prepare(); focused = true }
+              LAButton(title: issue.isEmpty ? "唤起键盘验证" : "重新验证") {
+                issue = ""
+                setup.prepare()
+                verificationRequest = KeyboardSetupInputProof.request(UUID())
+                text = verificationRequest
+                focused = true
+              }
                 .accessibilityIdentifier("keyboardSetupActivate")
-              backLink("返回检查完全访问") { focused = false; readyToVerify = false }
+              backLink("返回检查完全访问") {
+                focused = false
+                verificationRequest = ""
+                issue = ""
+                readyToVerify = false
+              }
             }
-            if !setup.error.isEmpty { description(setup.error) }
+            if !issue.isEmpty {
+              Text(issue).font(.system(size: 13, weight: .medium))
+                .foregroundStyle(LA.accent)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("keyboardSetupIssue")
+            }
           }
         }.padding(20).frame(maxWidth: 560).frame(maxWidth: .infinity)
       }.background(LA.background).foregroundStyle(LA.ink)
@@ -81,6 +111,27 @@ struct KeyboardSetupScreen: View {
             }
           }
         }
+    }.overlay(alignment: .top) {
+      if !toast.isEmpty {
+        Text(toast)
+          .font(.system(size: 13, weight: .medium))
+          .multilineTextAlignment(.center)
+          .foregroundStyle(.white)
+          .padding(.horizontal, 16).padding(.vertical, 11)
+          .background(.black.opacity(0.84), in: RoundedRectangle(cornerRadius: 14))
+          .padding(.horizontal, 24).padding(.top, 54)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+          .task(id: toastID) {
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            toast = ""
+          }
+      }
+    }.task(id: verificationRequest) {
+      guard !verificationRequest.isEmpty else { return }
+      do { try await Task.sleep(for: .seconds(8)) } catch { return }
+      guard !setup.isComplete, phase == .active, readyToVerify, issue.isEmpty else { return }
+      report("还没收到验证结果。请长按地球键，确认已选中「恋爱键盘」，再点键盘上的「验证权限」。")
     }.task {
       if step > 2 { step = 2; readyToVerify = true }
       setup.prepare()
@@ -91,9 +142,19 @@ struct KeyboardSetupScreen: View {
       }
     }.onChange(of: phase) { _, value in
       if value == .active { refresh() }
-      else { focused = false }
+      else { focused = false; verificationRequest = "" }
+    }.onChange(of: text) { _, value in
+      guard focused else { return }
+      setup.acceptInputProof(value, request: verificationRequest)
+    }.onChange(of: setup.error) { _, error in
+      if !error.isEmpty { report(error) }
     }.onChange(of: setup.isComplete) { _, complete in
-      if complete { focused = false }
+      if complete {
+        focused = false
+        verificationRequest = ""
+        issue = ""
+        toast = ""
+      }
     }
   }
 
@@ -105,8 +166,23 @@ struct KeyboardSetupScreen: View {
 
   private func openSettings() {
     focused = false
+    verificationRequest = ""
+    issue = ""
     setup.willOpenSettings()
-    model.openSettings()
+    Task {
+      guard let url = URL(string: UIApplication.openSettingsURLString),
+        await UIApplication.shared.open(url) else {
+        _ = setup.didReturnFromSettings()
+        report("无法打开系统设置。请手动打开「设置 → 通用 → 键盘 → 键盘」。")
+        return
+      }
+    }
+  }
+
+  private func report(_ message: String) {
+    issue = message
+    toast = message
+    toastID = UUID()
   }
 
   private func openAIPage(_ page: Page) {
@@ -125,6 +201,10 @@ struct KeyboardSetupScreen: View {
   }
 
   private func backLink(_ title: String, action: @escaping () -> Void) -> some View {
-    Button(title, action: action).font(.system(size: 13)).foregroundStyle(LA.muted)
+    Button(action: action) {
+      Text(title).font(.system(size: 14, weight: .semibold))
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
+    }.buttonStyle(.plain).foregroundStyle(LA.accent)
   }
 }

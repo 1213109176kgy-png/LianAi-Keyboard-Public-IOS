@@ -24,8 +24,10 @@ final class AIResultPanelTests: XCTestCase {
     XCTAssertNil(panel.newContentButton)
   }
   func testCompactPolishKeepsNewContentAndCloseSeparateFromChoices() throws {
+    let selectors = UIView()
     let panel = AIResultPanel(polish: true, compact: true, dark: true, loading: false,
-      emotion: "", options: ["第一条", "第二条", "第三条"], close: {}, choose: { _ in }, retry: {}, newContent: {})
+      emotion: "", options: ["第一条", "第二条", "第三条"], close: {}, choose: { _ in }, retry: {}, newContent: {},
+      selectors: selectors)
     panel.frame = CGRect(x: 0, y: 0, width: 600, height: 246)
     panel.layoutIfNeeded()
     let fresh = panel.newContentButton!
@@ -38,5 +40,8 @@ final class AIResultPanelTests: XCTestCase {
     let retry = try XCTUnwrap(panel.retryButton)
     XCTAssertTrue(panel.card.bounds.contains(retry.frame))
     XCTAssertFalse(panel.optionButtons.contains { $0.frame.intersects(retry.frame) })
+    XCTAssertTrue(panel.card.bounds.contains(selectors.frame))
+    XCTAssertFalse(selectors.frame.intersects(retry.frame))
+    XCTAssertFalse(panel.optionButtons.contains { $0.frame.intersects(selectors.frame) })
   }
 }

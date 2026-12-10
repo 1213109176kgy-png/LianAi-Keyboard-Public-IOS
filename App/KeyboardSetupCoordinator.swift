@@ -38,10 +38,21 @@ final class KeyboardSetupCoordinator: ObservableObject {
       try mailbox.request(challenge)
       error = ""
       checkCompletion()
-    } catch { self.error = "暂时无法验证，请重新打开 App 后重试" }
+    } catch { self.error = "自动验证暂时不可用，请唤起恋爱键盘后点「验证权限」。" }
   }
   func checkCompletion() {
     guard !isComplete, let challenge, mailbox?.isConfirmed(challenge) == true else { return }
+    complete()
+  }
+  func acceptInputProof(_ text: String, request: String) {
+    guard !isComplete, KeyboardSetupInputProof.isRequest(request) else { return }
+    if text == KeyboardSetupInputProof.response(request, fullAccess: true) {
+      complete()
+    } else if text == KeyboardSetupInputProof.response(request, fullAccess: false) {
+      error = "已切换到恋爱键盘，但「允许完全访问」还未开启。"
+    }
+  }
+  private func complete() {
     defaults.set(true, forKey: completedKey)
     isComplete = true
     error = ""

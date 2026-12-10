@@ -20,6 +20,29 @@ jobs:
         run: bash scripts/ensure_rime_vendor.sh fetch
       - name: Generate project
         run: python3 scripts/generate_project.py
+      - name: Test core packages
+        run: |
+          swift test --package-path Packages/LianAiCore
+          swift test --package-path Packages/KeyboardCore
+      - name: Test keyboard and setup on iPhone Simulator
+        run: |
+          set -euo pipefail
+          device_id="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; devices = json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime, entries in reversed(list(devices.items())) if ".iOS-" in runtime for d in entries if d["name"].startswith("iPhone")))' )"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
+          xcrun simctl boot "$device_id"
+          xcrun simctl bootstatus "$device_id" -b
+          xcrun simctl spawn "$device_id" defaults write NSGlobalDomain AppleLanguages -array zh-Hans en
+          xcodebuild -project LianAiKeyboard.xcodeproj -scheme LianAiKeyboard \
+            -configuration Debug -destination "platform=iOS Simulator,id=$device_id" \
+            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/keyboard-tests.xcresult" \
+            -only-testing:LianAiKeyboardTests -only-testing:LianAiKeyboardUITests/KeyboardSetupFlowTests \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO test
+      - name: Upload simulator test results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: keyboard-test-results
+          path: ${{ runner.temp }}/keyboard-tests.xcresult
       - name: Install development signing identity
         env:
           P12_BASE64: ${{ secrets.IOS_DEV_P12_BASE64 }}

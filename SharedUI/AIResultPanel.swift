@@ -24,8 +24,9 @@ final class AIResultOptionButton: UIButton {
     textScroll.addSubview(textLabel)
     addSubview(textScroll)
     textScroll.isUserInteractionEnabled = false
-    expandButton.tintColor = foreground
-    expandButton.setImage(UIImage(systemName: "chevron.down"), for: .normal)
+    expandButton.tintColor = foreground.withAlphaComponent(0.38)
+    expandButton.setImage(UIImage(systemName: "chevron.down",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .medium)), for: .normal)
     expandButton.accessibilityLabel = "展开回复"
     expandButton.accessibilityIdentifier = "aiResultExpand"
     expandButton.addAction(UIAction { [weak self] _ in
@@ -33,7 +34,8 @@ final class AIResultOptionButton: UIButton {
       expanded.toggle()
       textLabel.numberOfLines = expanded ? 0 : 1
       textScroll.isUserInteractionEnabled = expanded
-      expandButton.setImage(UIImage(systemName: expanded ? "chevron.up" : "chevron.down"), for: .normal)
+      expandButton.setImage(UIImage(systemName: expanded ? "chevron.up" : "chevron.down",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .medium)), for: .normal)
       expandButton.accessibilityLabel = expanded ? "收起回复" : "展开回复"
       setNeedsLayout()
     }, for: .touchUpInside)
@@ -69,6 +71,7 @@ final class AIResultPanel: UIView {
   let newContentButton: InputKey?
   let retryButton: InputKey?
   private let sendButton: InputKey?
+  private let selectors: UIView?
   private let polish: Bool
   private let compact: Bool
   private let loading: Bool
@@ -86,7 +89,8 @@ final class AIResultPanel: UIView {
   init(polish: Bool, compact: Bool, dark: Bool, loading: Bool, emotion: String,
        options: [String], close: @escaping () -> Void, choose: @escaping (String) -> Void,
        retry: @escaping () -> Void, newContent: @escaping () -> Void,
-       send: (() -> Void)? = nil) {
+       send: (() -> Void)? = nil, selectors: UIView? = nil) {
+    self.selectors = selectors
     self.polish = polish; self.compact = compact; self.loading = loading
     func color(_ hex: UInt32) -> UIColor {
       UIColor(red: CGFloat((hex >> 16) & 255) / 255,
@@ -115,7 +119,7 @@ final class AIResultPanel: UIView {
       newContentButton = button
     } else { newContentButton = nil }
     if !loading {
-      let button = InputKey(polish ? "重新优化" : "重新分析", background: soft, foreground: accent, action: retry)
+      let button = InputKey("重新生成", background: .clear, foreground: color(dark ? 0xD0BFC7 : 0x827079), action: retry)
       button.titleLabel?.font = .systemFont(ofSize: compact ? 11 : 12)
       button.layer.cornerRadius = 12
       button.accessibilityIdentifier = polish ? "aiPolishReanalyze" : "aiReplyReanalyze"
@@ -175,6 +179,7 @@ final class AIResultPanel: UIView {
       if let newContentButton { card.addSubview(newContentButton) }
       if let retryButton { card.addSubview(retryButton) }
       if let sendButton { card.addSubview(sendButton) }
+      if let selectors { card.addSubview(selectors) }
     }
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -207,10 +212,13 @@ final class AIResultPanel: UIView {
     let gap: CGFloat = compact ? 5 : 10
     let footerHeight: CGFloat = compact ? 26 : 34
     let footerTop = max(0, h - footerHeight - inset)
+    let selectorHeight: CGFloat = selectors == nil ? 0 : compact ? 30 : 42
+    let selectorTop = footerTop - selectorHeight - (selectors == nil ? 0 : gap)
+    selectors?.frame = CGRect(x: inset, y: selectorTop, width: max(0, w - 2 * inset), height: selectorHeight)
     if !optionButtons.isEmpty {
       let count = CGFloat(optionButtons.count)
       let preferredHeight: CGFloat = compact ? 32 : 63
-      let rowHeight = max(0, min(preferredHeight, (footerTop - start - gap * count) / count))
+      let rowHeight = max(0, min(preferredHeight, (selectorTop - start - gap * count) / count))
       for (index, button) in optionButtons.enumerated() {
         button.frame = CGRect(x: inset, y: start + CGFloat(index) * (rowHeight + gap),
           width: w - inset * 2, height: rowHeight)

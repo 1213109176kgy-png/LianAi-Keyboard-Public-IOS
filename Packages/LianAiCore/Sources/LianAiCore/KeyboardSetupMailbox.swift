@@ -25,3 +25,15 @@ public struct KeyboardSetupMailbox: Sendable {
     return receipt == challenge
   }
 }
+
+/// A local handshake for the setup sheet's dedicated input field.
+public enum KeyboardSetupInputProof {
+  private static let prefix = "LA-VERIFY:"
+  public static func request(_ id: UUID) -> String { prefix + id.uuidString }
+  public static func isRequest(_ text: String) -> Bool {
+    text.hasPrefix(prefix) && UUID(uuidString: String(text.dropFirst(prefix.count))) != nil
+  }
+  public static func response(_ request: String, fullAccess: Bool) -> String {
+    request + (fullAccess ? ":YES" : ":NO")
+  }
+}

@@ -82,19 +82,16 @@ struct ProfileScreen: View {
         }.foregroundStyle(.white).padding(20).background(
           LA.gradient, in: RoundedRectangle(cornerRadius: 24))
       }.buttonStyle(.plain)
-      SectionLabel("订阅")
+      SectionLabel("账号与订阅")
       Card(spacing: 0) {
-        ActionRow(title: "订阅套餐", detail: store.user == nil ? "购买套餐需先登录" : "查看套餐与订阅状态", icon: "zap")
-        { model.navigate(.subscription) }
-      }
-      if store.user != nil {
-        SectionLabel("账号设置")
-        Card(spacing: 0) {
+        ActionRow(title: "订阅套餐", detail: store.user == nil ? "购买套餐需先登录" : "查看套餐与订阅状态", icon: "zap") {
+          model.navigate(.subscription)
+        }
+        if store.user != nil {
+          Divider()
           ActionRow(title: "修改密码", detail: "验证旧密码后设置新密码", icon: "shield_check") {
             model.dialog = .changePassword
           }.accessibilityIdentifier("changePasswordEntry")
-          Divider()
-          ActionRow(title: "退出登录", detail: "确认后清除本机登录状态", icon: "user_round") { model.dialog = .logout }
         }
       }
       SectionLabel("功能与设置")

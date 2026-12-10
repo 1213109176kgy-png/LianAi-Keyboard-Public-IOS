@@ -37,7 +37,7 @@ final class KeyboardSetupFlowTests: XCTestCase {
   }
   private func chooseKeyboard(_ app: XCUIApplication) {
     let keyboard = app.buttons["keyboardMode.键盘"]
-    if keyboard.waitForExistence(timeout: 3) && keyboard.isHittable { return }
+    if app.buttons["keyboardVerifyAccess"].exists || (keyboard.waitForExistence(timeout: 3) && keyboard.isHittable) { return }
     let continueButton = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
     if continueButton.exists { continueButton.tap() }
     let next = app.buttons.matching(NSPredicate(format: "label IN %@", ["Next keyboard", "下一个键盘", "下一键盘"])).firstMatch
@@ -77,11 +77,13 @@ final class KeyboardSetupFlowTests: XCTestCase {
     app.buttons["验证权限"].tap()
     app.buttons["keyboardSetupActivate"].tap()
     chooseKeyboard(app)
-    XCTAssertTrue(app.buttons["keyboardMode.键盘"].waitForExistence(timeout: 10))
+    let verify = app.buttons["keyboardVerifyAccess"]
+    XCTAssertTrue(verify.waitForExistence(timeout: 10))
+    verify.tap()
+    XCTAssertTrue(app.staticTexts["已切换到恋爱键盘，但「允许完全访问」还未开启。"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.staticTexts["keyboardSetupComplete"].exists)
     XCTAssertEqual(app.staticTexts["keyboardSetupStatus"].label, "允许完全访问")
     capture("已启用但未完全访问-保持未完成", app)
-    app.buttons["⌄"].tap()
     app.buttons["返回检查完全访问"].tap()
     app.buttons["keyboardSetupSettings"].tap()
     XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
@@ -95,10 +97,13 @@ final class KeyboardSetupFlowTests: XCTestCase {
     // Settings changed the keyboard's access. Do not depend on a suspended process.
     app.launch()
     // The real keyboard records its Full Access receipt when it appears on return.
-    if !app.staticTexts["keyboardSetupComplete"].waitForExistence(timeout: 8) {
+    if !app.staticTexts["keyboardSetupVerified"].waitForExistence(timeout: 8) {
       app.buttons["keyboardSetupActivate"].tap()
       chooseKeyboard(app)
+      if verify.exists { verify.tap() }
     }
+    XCTAssertTrue(app.buttons["keyboardSetupContinueToAI"].waitForExistence(timeout: 10))
+    app.buttons["keyboardSetupContinueToAI"].tap()
     XCTAssertTrue(app.staticTexts["keyboardSetupComplete"].waitForExistence(timeout: 10), app.debugDescription)
     XCTAssertTrue(app.buttons["keyboardSetupSubscription"].exists)
     XCTAssertTrue(app.buttons["keyboardSetupModels"].exists)

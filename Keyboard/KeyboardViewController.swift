@@ -156,6 +156,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
+    showingSetupVerification = false
     inputActive = false
     document = nil
     typingSignature = nil
@@ -209,13 +210,15 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
-    try? KeyboardSetupChannel.mailbox()?.confirmFromKeyboard(hasFullAccess: hasFullAccess)
     // During viewWillAppear UIKit may still expose the previous host's proxy.
     // Bind its document only from an input callback or a user action after the
     // view is attached, never while UIKit is reconnecting the remote host.
     inputActive = true
+    try? KeyboardSetupChannel.mailbox()?.confirmFromKeyboard(hasFullAccess: hasFullAccess)
+    refreshSetupVerification()
   }
   override func viewWillDisappear(_ animated: Bool) {
+    showingSetupVerification = false
     inputActive = false
     document = nil
     cancelVoice()
@@ -243,7 +246,19 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     super.textDidChange(textInput)
     guard inputActive else { return }
     updateDocument()
+    refreshSetupVerification()
   }
+  private func refreshSetupVerification() {
+    let isSetup = KeyboardSetupInputProof.isRequest(textDocumentProxy.documentContextBeforeInput ?? "")
+    if isSetup != showingSetupVerification {
+      showingSetupVerification = isSetup
+      if isSetup {
+        try? KeyboardSetupChannel.mailbox()?.confirmFromKeyboard(hasFullAccess: hasFullAccess)
+      }
+      render()
+    }
+  }
+  private var showingSetupVerification = false
   private func updateDocument() {
     let identifier = currentDocument
     if document != identifier || identifier == nil {
@@ -406,6 +421,21 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     return l
   }
   private func render() {
+    if showingSetupVerification {
+      view.backgroundColor = bg
+      rootStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+      typingSignature = nil
+      renderingHeight = compact ? 136 : 170
+      height?.constant = renderingHeight
+      let verify = key("验证权限", primary: true) { [weak self] in
+        guard let self, let request = textDocumentProxy.documentContextBeforeInput,
+          KeyboardSetupInputProof.isRequest(request) else { return }
+        textDocumentProxy.insertText(hasFullAccess ? ":YES" : ":NO")
+      }
+      verify.accessibilityIdentifier = "keyboardVerifyAccess"
+      row([verify], height: 44)
+      return
+    }
     guard isViewLoaded, !preparingVoice else { return }
     if voiceBanner != nil {
       if voiceRequest == nil { clearVoiceSetupRequest() }
@@ -1270,11 +1300,17 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     editor.addGestureRecognizer(
       UITapGestureRecognizer(target: self, action: #selector(draftTapped(_:))))
     content.addArrangedSubview(editor)
-    let optimize = key("✨ 优化", primary: true) { [weak self] in self?.generate() }
+    let optimize = key(" 优化", primary: true) { [weak self] in self?.generate() }
+    optimize.accessibilityLabel = "优化"
+    optimize.titleLabel?.font = .systemFont(ofSize: compact ? 12 : 13, weight: .semibold)
+    optimize.setImage(UIImage(systemName: "sparkles",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .medium)), for: .normal)
+    optimize.tintColor = .white
+    optimize.layer.cornerRadius = compact ? 12 : 15
     optimize.accessibilityIdentifier = "aiDraftGenerate"
-    optimize.widthAnchor.constraint(equalToConstant: 82).isActive = true
+    optimize.widthAnchor.constraint(equalToConstant: compact ? 58 : 68).isActive = true
     let optimizeRow = UIStackView(arrangedSubviews: [UIView(), optimize])
-    optimizeRow.heightAnchor.constraint(equalToConstant: compact ? 30 : 40).isActive = true
+    optimizeRow.heightAnchor.constraint(equalToConstant: compact ? 24 : 30).isActive = true
     content.addArrangedSubview(optimizeRow)
     content.addArrangedSubview(aiControls(includeRelation: true))
     stack.addArrangedSubview(card)
@@ -1407,23 +1443,23 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   private func aiSelector(_ caption: String, value: String) -> InputKey {
     let button = key("") {}
-    styleAIButton(button, radius: 12)
+    button.backgroundColor = .clear
     button.accessibilityLabel = caption + "：" + value
-    let title = label(caption, size: compact ? 9 : 10, color: dark ? muted : color(0x796970))
-    let current = label(value, size: compact ? 10 : 12, color: dark ? color(0xFF9FBE) : color(0xB63867))
+    let title = label(caption, size: compact ? 9 : 10, color: dark ? muted : color(0x81777C))
+    let current = label(value, size: compact ? 10 : 12, color: dark ? color(0xFF9FBE) : color(0xB7426D))
     for item in [title, current] { item.numberOfLines = 1; item.lineBreakMode = .byTruncatingTail }
     title.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
     current.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     let arrow = UIImageView(image: UIImage(systemName: "chevron.down",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 8, weight: .semibold)))
-    arrow.tintColor = current.textColor
+    arrow.tintColor = dark ? color(0xB7A9B0) : color(0xA99AA1)
     arrow.contentMode = .center
     let arrowWidth: CGFloat = 11
     arrow.widthAnchor.constraint(equalToConstant: arrowWidth).isActive = true
-    let balance = UIView()
-    balance.widthAnchor.constraint(equalToConstant: arrowWidth).isActive = true
-    let valueRow = UIStackView(arrangedSubviews: [balance, current, arrow])
-    title.textAlignment = .left
+    let valueRow = UIStackView(arrangedSubviews: [current, arrow])
+    valueRow.alignment = .center
+    valueRow.spacing = 3
+    title.textAlignment = .center
     current.textAlignment = .center
     let content = UIStackView(arrangedSubviews: [title, valueRow])
     content.axis = .vertical
@@ -1437,14 +1473,15 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       content.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 8),
       content.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -8),
       content.centerYAnchor.constraint(equalTo: button.centerYAnchor),
-      valueRow.widthAnchor.constraint(equalTo: content.widthAnchor),
+      valueRow.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor),
       title.widthAnchor.constraint(equalTo: content.widthAnchor),
     ])
     return button
   }
   private func aiControls(includeRelation: Bool) -> UIStackView {
     let controls = UIStackView()
-    controls.spacing = 6
+    controls.backgroundColor = color(dark ? 0x40343B : 0xFFF5F8)
+    controls.layer.cornerRadius = 12
     controls.distribution = .fillEqually
     controls.heightAnchor.constraint(equalToConstant: compact ? 30 : 42).isActive = true
     if includeRelation {
@@ -1539,9 +1576,9 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         if !polish { render() }
       },
       retry: choiceAction { [weak self] in self?.generate() },
-      newContent: choiceAction { [weak self] in self?.startNewPolishDraft() }, send: send)
+      newContent: choiceAction { [weak self] in self?.startNewPolishDraft() }, send: send,
+      selectors: loading ? nil : aiControls(includeRelation: polish))
     stack.addArrangedSubview(panel)
-    if !loading { stack.addArrangedSubview(aiControls(includeRelation: polish)) }
   }
   private var canSendSelectedReply: Bool {
     guard mode == "帮你回", !loading, !options.isEmpty, let document,
@@ -1663,7 +1700,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     if editingLocalText { flush() }
     let source = mode == "超会说" ? draft.trimmingCharacters(in: .whitespacesAndNewlines) : lastSource
-    guard !source.isEmpty || lastImage != nil else {
+    guard !source.isEmpty || (mode == "帮你回" && lastImage != nil) else {
       showError(mode == "超会说" ? "请先输入想要优化的话" : "剪贴板没有文字，请先复制TA的话")
       return
     }

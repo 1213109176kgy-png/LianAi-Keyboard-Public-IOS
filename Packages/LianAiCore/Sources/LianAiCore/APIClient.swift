@@ -193,7 +193,7 @@ public actor APIClient {
     var system: String
     if let relation {
       system =
-        "你是恋爱沟通助手。用户面对的关系是：\(relation)。关系专属要求：\(settings.relationPrompts[relation] ?? Product.relationPrompts["通用"]!) 请把用户想说的话改写成3条自然、真诚、语气有差异且可直接发送的话术。只输出JSON字符串数组，必须正好3项，不要解释。"
+        "你是恋爱沟通助手。用户面对的关系是：\(relation)。关系专属要求：\(settings.relationPrompts[relation] ?? Product.relationPrompts["通用"]!) 请从用户本人的角度，把用户想说的原话润色为3种自然、真诚、可直接发送的表达。保持人称、事实和意图，不要把原话当成对方的消息来回答。只输出JSON字符串数组，必须正好3项，不要解释。"
     } else {
       system =
         settings.replyPrompt + "\n请针对对方消息生成3条语气和表达方式不同、均可直接发送的回复。只输出JSON字符串数组，必须正好3项，不要分析和解释。"
