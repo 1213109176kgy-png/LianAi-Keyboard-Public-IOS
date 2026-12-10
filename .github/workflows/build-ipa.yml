@@ -25,16 +25,14 @@ jobs:
           swift test --package-path Packages/LianAiCore
           swift test --package-path Packages/KeyboardCore
       - name: Test keyboard and setup on iPhone Simulator
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           device_id="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; devices = json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime, entries in reversed(list(devices.items())) if ".iOS-" in runtime for d in entries if d["name"].startswith("iPhone")))' )"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
-          xcrun simctl boot "$device_id"
-          xcrun simctl bootstatus "$device_id" -b
-          xcrun simctl spawn "$device_id" defaults write NSGlobalDomain AppleLanguages -array zh-Hans en
           xcodebuild -project LianAiKeyboard.xcodeproj -scheme LianAiKeyboard \
             -configuration Debug -destination "platform=iOS Simulator,id=$device_id" \
-            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/keyboard-tests.xcresult" \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 -resultBundlePath "$RUNNER_TEMP/keyboard-tests.xcresult" \
             -only-testing:LianAiKeyboardTests -only-testing:LianAiKeyboardUITests/KeyboardSetupFlowTests \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO test
       - name: Upload simulator test results on failure
