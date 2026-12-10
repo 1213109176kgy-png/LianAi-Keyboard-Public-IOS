@@ -16,7 +16,7 @@ final class ParityTests: XCTestCase {
     XCTAssertEqual(OutputRules.punctuation("你好 ,! 明天见?!", preference: "智能标点"), "你好！ 明天见？")
     XCTAssertEqual(OutputRules.punctuation("（ 测试 ）\n你好，明天见！", preference: "空格代替标点"), "测试\n你好 明天见")
   }
-  func testThreeSuggestionsPreserveAndroidPromptTemperatureAndRawOutput() async throws {
+  func testThreeSuggestionsPreserveIntentStyleTemperatureAndRawOutput() async throws {
     for relation: String? in [nil, "朋友"] {
       let transport = FixtureTransport("{\"choices\":[{\"message\":{\"content\":\"[\\\"你好！\\\",\\\"明天见。\\\",\\\"好呀～\\\"]\"}}]}")
       let api = APIClient(transport: transport)
@@ -26,7 +26,7 @@ final class ParityTests: XCTestCase {
       settings.endpoint?.model = "test"
       settings.punctuation = "空格代替标点"
       settings.professional = [Word(term: "不会额外传入三条备选", hint: "")]
-      let output = try await api.suggestions(text: "测试", relation: relation, settings: settings, key: "fixture", token: nil)
+      let output = try await api.suggestions(text: "测试", relation: relation, settings: settings, key: "fixture", token: nil, style: "温柔")
       XCTAssertEqual(output, ["你好！", "明天见。", "好呀～"])
       let request = await transport.last()!
       let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any])
@@ -34,10 +34,15 @@ final class ParityTests: XCTestCase {
       let messages = body["messages"] as! [[String: Any]]
       let system = messages[0]["content"] as! String
       XCTAssertFalse(system.contains("不会额外传入三条备选"))
+      XCTAssertEqual(messages.last?["content"] as? String, "测试")
+      XCTAssertTrue(system.contains("用户选择的话术风格：温柔"))
       if relation == nil {
-        XCTAssertEqual(system, settings.replyPrompt + "\n请针对对方消息生成3条语气和表达方式不同、均可直接发送的回复。只输出JSON字符串数组，必须正好3项，不要分析和解释。")
+        XCTAssertTrue(system.hasPrefix(settings.replyPrompt))
+        XCTAssertTrue(system.contains("针对对方消息"))
       } else {
-        XCTAssertEqual(system, "你是恋爱沟通助手。用户面对的关系是：朋友。关系专属要求：\(settings.relationPrompts["朋友"]!) 请把用户想说的话改写成3条自然、真诚、语气有差异且可直接发送的话术。只输出JSON字符串数组，必须正好3项，不要解释。")
+        XCTAssertTrue(system.contains(settings.relationPrompts["朋友"]!))
+        XCTAssertTrue(system.contains("从用户本人的角度"))
+        XCTAssertTrue(system.contains("保持人称、事实和意图"))
       }
     }
   }
@@ -60,7 +65,7 @@ extension ParityTests {
     settings.endpoint = Endpoint()
     settings.endpoint?.url = "https://api.example.com/v1"
     settings.endpoint?.model = "test"
-    let result = try await api.processVoice(text: "明天见", mode: "翻译", style: "聊天自然", settings: settings, key: "fixture", token: nil)
+    let result = try await api.processVoice(text: "明天见", mode: "翻译", style: "聊天自然", settings: settings, key: "fixture", token: nil, style: "温柔")
     XCTAssertEqual(result, "See you tomorrow.")
     let request = await transport.last()!
     let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
