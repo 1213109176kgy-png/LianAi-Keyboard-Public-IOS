@@ -1,5 +1,6 @@
 import LianAiCore
 import SwiftUI
+import struct StoreKit.Storefront
 
 enum Page: String, CaseIterable {
   case home, test, profile, subscription, settings, layout, effects, auxiliary, management, models,
@@ -39,6 +40,9 @@ final class AppModel: ObservableObject {
   @Published var subscriptionFailed = false
   @Published var knowledgeDetail = false
   @Published var openingAppStore = false
+  @Published private(set) var availableStoreVersion: String?
+  private var checkedStoreCountry: String?
+  private var nextStoreCheck = Date.distantPast
   let keyboardSetup = KeyboardSetupCoordinator()
   var returnedFromKeyboardAISetup = false
   private var keyboardAISetupPage: Page?
@@ -96,6 +100,29 @@ final class AppModel: ObservableObject {
     guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
     UIApplication.shared.open(url)
   }
+  func refreshStoreVersion() async {
+    let storefront = await Storefront.current
+    let country = storefront.flatMap { Locale(identifier: "und_" + $0.countryCode).region?.identifier }
+      ?? Locale.current.region?.identifier ?? "CN"
+    guard !Task.isCancelled else { return }
+    if checkedStoreCountry != country {
+      availableStoreVersion = nil
+      checkedStoreCountry = country
+      nextStoreCheck = .distantPast
+    } else if Date() < nextStoreCheck { return }
+    guard let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+      let bundleID = Bundle.main.bundleIdentifier else { return }
+    do {
+      let version = try await AppStoreUpdate.availableVersion(
+        bundleID: bundleID, country: country, installedVersion: installed)
+      guard !Task.isCancelled, checkedStoreCountry == country else { return }
+      availableStoreVersion = version
+      nextStoreCheck = Date().addingTimeInterval(15 * 60)
+    } catch {
+      guard !Task.isCancelled, checkedStoreCountry == country else { return }
+      nextStoreCheck = Date().addingTimeInterval(30)
+    }
+  }
   func openAppStore() {
     guard !openingAppStore else { return }
     openingAppStore = true
@@ -105,7 +132,7 @@ final class AppModel: ObservableObject {
         let url = try await AppStoreUpdate.pageURL(
           bundleID: Bundle.main.bundleIdentifier ?? "com.lianai.keyboard.ios",
           configuredID: Bundle.main.object(forInfoDictionaryKey: "AppStoreID") as? String,
-          country: Locale.current.region?.identifier ?? "CN")
+          country: checkedStoreCountry ?? Locale.current.region?.identifier ?? "CN")
         guard await UIApplication.shared.open(url) else {
           notice("无法打开 App Store，请稍后重试")
           return

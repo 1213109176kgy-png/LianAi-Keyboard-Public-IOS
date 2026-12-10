@@ -64,6 +64,7 @@ struct HomeScreen: View {
   }
 }
 struct ProfileScreen: View {
+  @Environment(\.scenePhase) private var phase
   @EnvironmentObject private var model: AppModel
   @EnvironmentObject private var store: SharedStore
   var body: some View {
@@ -118,11 +119,18 @@ struct ProfileScreen: View {
         Divider()
         ActionRow(title: "关于我们", detail: "开发者、微信与随缘打赏", icon: "house") { model.navigate(.about) }
         Divider()
-        ActionRow(title: "App 升级", detail: model.openingAppStore ? "正在打开 App Store…" : "当前版本 \(model.versionLabel)", icon: "history") {
+        ActionRow(title: "App 升级", detail: upgradeDetail, icon: "history",
+          showsBadge: model.availableStoreVersion != nil) {
           model.openAppStore()
         }.disabled(model.openingAppStore)
       }
     }.task { await model.refreshSubscription() }
+      .task(id: phase) { if phase == .active { await model.refreshStoreVersion() } }
+  }
+  private var upgradeDetail: String {
+    if model.openingAppStore { return "正在打开 App Store…" }
+    if let version = model.availableStoreVersion { return "发现新版本 \(version)，点此更新" }
+    return "当前版本 \(model.versionLabel)"
   }
   private var subtitle: String {
     guard store.user != nil else { return "点击登录或注册" }

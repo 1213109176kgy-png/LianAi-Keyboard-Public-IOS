@@ -42,6 +42,24 @@ final class AppStoreUpdateTests: XCTestCase {
     }
   }
 
+  func testUpdateBadgeUsesPublishedMarketingVersionFromMatchingListing() async throws {
+    let bundle = "com.lianai.keyboard.ios"
+    let cases: [(version: String, installed: String, expected: String?)] = [
+      ("1.5.10", "1.5.9", "1.5.10"), ("2.0", "1.9.99", "2.0"), ("1.5.9", "1.5.9", nil),
+      ("1.5.0", "1.5", nil), ("1.5", "1.5.0", nil), ("1.5.9", "1.5.10", nil),
+      ("1..6", "1.5", nil), ("2.0", "", nil)
+    ]
+    for (version, installed, expected) in cases {
+      let body = #"{"results":[{"bundleId":"other.app","version":"99"},{"bundleId":"\#(bundle)","version":"\#(version)"}]}"#
+      let result = try await AppStoreUpdate.availableVersion(bundleID: bundle, country: "CN",
+        installedVersion: installed, transport: FixtureTransport(body))
+      XCTAssertEqual(result, expected)
+    }
+    let missing = try await AppStoreUpdate.availableVersion(bundleID: bundle, country: "CN",
+      installedVersion: "1", transport: FixtureTransport(#"{"results":[]}"#))
+    XCTAssertNil(missing)
+  }
+
   func testCatalogFailureCannotBecomeAnUpgradeDestination() async throws {
     for (body, status) in [("{}", 503), ("not JSON", 200)] {
       do {

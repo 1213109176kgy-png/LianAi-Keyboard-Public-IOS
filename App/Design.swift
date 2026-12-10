@@ -84,6 +84,7 @@ struct ActionRow: View {
   var detail = ""
   var icon: String?
   var destructive = false
+  var showsBadge = false
   var action: () -> Void
   var body: some View {
     Button(action: action) {
@@ -98,6 +99,9 @@ struct ActionRow: View {
           if !detail.isEmpty { Text(detail).font(.system(size: 12)).foregroundStyle(LA.muted) }
         }
         Spacer(minLength: 4)
+        if showsBadge {
+          Circle().fill(.red).frame(width: 8, height: 8).accessibilityHidden(true)
+        }
         Icon(name: "chevron_right", size: 20).foregroundStyle(LA.muted).frame(width: 34, height: 48)
       }.padding(.vertical, 6).contentShape(Rectangle())
     }.buttonStyle(.plain)
