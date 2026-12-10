@@ -47,7 +47,7 @@ final class AppModel: ObservableObject {
     if ProcessInfo.processInfo.environment["LIANAI_PREVIEW_PAGE"] != nil { return }
     #endif
     keyboardSetup.prepare()
-    if !keyboardSetup.isComplete, dialog == nil { dialog = .setup }
+    if !keyboardSetup.hasCompletedBefore, !keyboardSetup.isComplete, dialog == nil { dialog = .setup }
   }
   var versionLabel: String {
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -77,6 +77,10 @@ final class AppModel: ObservableObject {
     else { move() }
   }
   func notice(_ text: String) { toast = text }
+  func openKeyboardSetup() {
+    keyboardSetup.restartVerificationIfCompleted()
+    dialog = .setup
+  }
   func openSettings() {
     guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
     UIApplication.shared.open(url)
@@ -127,7 +131,7 @@ final class AppModel: ObservableObject {
     } else if url.scheme == "lianai", url.host == "voice" {
       dialog = .voice
     } else if url.scheme == "lianai", url.host == "setup" {
-      dialog = .setup
+      openKeyboardSetup()
     } else if url.scheme == "lianai", url.host == "models" {
       navigate(.models)
     } else if url.scheme == "lianai", url.host == "subscription" {

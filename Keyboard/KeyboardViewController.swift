@@ -1125,11 +1125,11 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         self?.render()
       }, spaceKey(), enterKey(),
     ]
+    row(bottomKeys, equal: false)
     let space = bottomKeys[3]
     for (index, ratio) in [(0, 0.32), (1, 0.32), (2, 0.50), (4, 0.50)] {
       bottomKeys[index].widthAnchor.constraint(equalTo: space.widthAnchor, multiplier: ratio).isActive = true
     }
-    row(bottomKeys, equal: false)
   }
   private let symbols = KeyboardPalette.symbols
   private func symbolsKeyboard(page: Int) {

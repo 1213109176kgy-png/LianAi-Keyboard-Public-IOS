@@ -6,6 +6,7 @@ import SwiftUI
 final class KeyboardSetupCoordinator: ObservableObject {
   @Published private(set) var isComplete: Bool
   @Published private(set) var error = ""
+  var hasCompletedBefore: Bool { defaults.bool(forKey: completedKey) }
   private let defaults: UserDefaults
   private let mailbox: KeyboardSetupMailbox?
   private let challengeKey = "keyboard.setup.challenge.v1"
@@ -20,6 +21,12 @@ final class KeyboardSetupCoordinator: ObservableObject {
     isComplete = defaults.bool(forKey: completedKey)
     challenge = defaults.string(forKey: challengeKey).flatMap(UUID.init(uuidString:))
     waitingForSettings = defaults.bool(forKey: waitingKey)
+  }
+  func restartVerificationIfCompleted() {
+    guard isComplete else { return }
+    isComplete = false
+    challenge = UUID()
+    prepare()
   }
   func prepare() {
     guard !isComplete else { return }
