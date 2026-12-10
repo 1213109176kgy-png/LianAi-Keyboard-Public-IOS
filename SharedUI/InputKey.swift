@@ -88,12 +88,12 @@ final class InputKey: UIButton {
     default: break
     }
   }
-  func enableDeleteRepeat() {
+  func enableDeleteRepeat(_ delete: @escaping () -> Bool) {
     holdAction = { [weak self] in
       self?.repeatTask = Task { @MainActor [weak self] in
-        while !Task.isCancelled && self != nil {
-          self?.pressed?()
-          try? await Task.sleep(for: .milliseconds(80))
+        while !Task.isCancelled && self?.window != nil {
+          guard delete() else { break }
+          do { try await Task.sleep(for: .milliseconds(80)) } catch { break }
         }
       }
     }

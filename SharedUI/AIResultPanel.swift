@@ -65,6 +65,7 @@ final class AIResultOptionButton: UIButton {
 
 @MainActor
 final class AIResultPanel: UIView {
+  static func selectorHeight(compact: Bool) -> CGFloat { compact ? 34 : 48 }
   let card = UIView()
   let closeButton: InputKey
   let optionButtons: [AIResultOptionButton]
@@ -125,7 +126,7 @@ final class AIResultPanel: UIView {
       button.accessibilityIdentifier = polish ? "aiPolishReanalyze" : "aiReplyReanalyze"
       retryButton = button
     } else { retryButton = nil }
-    if !polish, !loading, let send {
+    if !loading, let send {
       let button = InputKey("发送", background: accent, foreground: .white, action: send)
       button.applyGradient([accent, color(0xFFA07A)])
       button.titleLabel?.font = .systemFont(ofSize: compact ? 12 : 14, weight: .semibold)
@@ -212,7 +213,7 @@ final class AIResultPanel: UIView {
     let gap: CGFloat = compact ? 5 : 10
     let footerHeight: CGFloat = compact ? 26 : 34
     let footerTop = max(0, h - footerHeight - inset)
-    let selectorHeight: CGFloat = selectors == nil ? 0 : compact ? 30 : 42
+    let selectorHeight: CGFloat = selectors == nil ? 0 : Self.selectorHeight(compact: compact)
     let selectorTop = footerTop - selectorHeight - (selectors == nil ? 0 : gap)
     selectors?.frame = CGRect(x: inset, y: selectorTop, width: max(0, w - 2 * inset), height: selectorHeight)
     if !optionButtons.isEmpty {
@@ -225,9 +226,10 @@ final class AIResultPanel: UIView {
       }
     }
     let footerWidth = max(0, w - 2 * inset)
-    let retryWidth = sendButton == nil ? footerWidth : max(0, (footerWidth - gap) * 0.38)
+    let sendWidth: CGFloat = sendButton == nil ? 0 : min(78, footerWidth * 0.4)
+    let retryWidth = sendButton == nil ? footerWidth : min(82, max(0, footerWidth - sendWidth - gap))
     retryButton?.frame = CGRect(x: inset, y: footerTop, width: retryWidth, height: footerHeight)
-    sendButton?.frame = CGRect(x: inset + retryWidth + gap, y: footerTop,
-      width: max(0, footerWidth - retryWidth - gap), height: footerHeight)
+    sendButton?.frame = CGRect(x: w - inset - sendWidth, y: footerTop,
+      width: sendWidth, height: footerHeight)
   }
 }

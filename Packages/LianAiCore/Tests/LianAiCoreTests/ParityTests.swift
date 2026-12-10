@@ -6,10 +6,13 @@ final class ParityTests: XCTestCase {
   func testKeyboardPaletteRetainsEveryAndroidEntryAndTokenBoundary() {
     XCTAssertEqual(KeyboardPalette.emojis.map(\.count), [40, 65, 50, 32, 40, 45, 42])
     XCTAssertEqual(KeyboardPalette.emojis[0][15], "❤️")
-    XCTAssertEqual(KeyboardPalette.symbols.count, 3)
+    XCTAssertEqual(KeyboardPalette.symbols.count, 4)
     XCTAssertTrue(KeyboardPalette.symbols.allSatisfy { $0.count == 3 && $0.allSatisfy { $0.count == 10 } })
     XCTAssertEqual(KeyboardPalette.symbols[2][1][1...2], ["——", "……"])
-    XCTAssertEqual(KeyboardPalette.kaomoji, ["^_^", "^o^", "^3^", ">_<", "T_T", "QAQ", "Orz", "♪", "♡"])
+    XCTAssertEqual(Array(KeyboardPalette.symbols[KeyboardPalette.chineseSymbolPage][0].prefix(5)),
+      ["，", "。", "、", "？", "！"])
+    XCTAssertGreaterThan(KeyboardPalette.kaomoji.count, 9)
+    XCTAssertEqual(Array(KeyboardPalette.kaomoji.prefix(9)), ["^_^", "^o^", "^3^", ">_<", "T_T", "QAQ", "Orz", "♪", "♡"])
   }
   func testPunctuationCleanupMatchesAndroidAndPreservesParagraphs() {
     XCTAssertEqual(OutputRules.cleanSymbols("  你好  ，!?\r\n\r\n\r\n（ 测试 ）\t 好\u{00a0}呀  "), "你好？\n\n（测试） 好 呀")

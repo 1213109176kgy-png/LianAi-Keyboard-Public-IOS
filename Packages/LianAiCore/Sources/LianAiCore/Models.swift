@@ -97,7 +97,7 @@ public struct HistoryEntry: Codable, Identifiable, Sendable {
   }
 }
 public struct Settings: Codable, Sendable {
-  public var theme = "亮色模式"
+  public var theme = "自适应系统"
   public var candidateSize = 18
   public var haptics = "适中"
   public var volume = 0.45

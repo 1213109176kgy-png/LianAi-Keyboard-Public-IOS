@@ -6,6 +6,10 @@ import SwiftUI
 final class KeyboardSetupCoordinator: ObservableObject {
   @Published private(set) var isComplete: Bool
   @Published private(set) var error = ""
+  @Published private(set) var fullAccessIsMissing = false
+  private(set) var verifiedFullAccess = false
+  private var verifiesAdditionOnly = false
+  private var savesCompletion = true
   var hasCompletedBefore: Bool { defaults.bool(forKey: completedKey) }
   private let defaults: UserDefaults
   private let mailbox: KeyboardSetupMailbox?
@@ -25,8 +29,19 @@ final class KeyboardSetupCoordinator: ObservableObject {
   func restartVerificationIfCompleted() {
     guard isComplete else { return }
     isComplete = false
-    challenge = UUID()
+    challenge = nil
+    error = ""
+  }
+  func beginVerification(additionOnly: Bool, savesCompletion: Bool) -> String {
+    verifiesAdditionOnly = additionOnly
+    self.savesCompletion = savesCompletion
+    isComplete = false
+    let request = UUID()
+    fullAccessIsMissing = false
+    verifiedFullAccess = false
+    challenge = request
     prepare()
+    return KeyboardSetupInputProof.request(request)
   }
   func prepare() {
     guard !isComplete else { return }
@@ -38,26 +53,33 @@ final class KeyboardSetupCoordinator: ObservableObject {
       try mailbox.request(challenge)
       error = ""
       checkCompletion()
-    } catch { self.error = "自动验证暂时不可用，请唤起恋爱键盘后点「验证权限」。" }
+    } catch { self.error = "共享验证暂时不可用，请切到恋爱键盘后重试。" }
   }
   func checkCompletion() {
     guard !isComplete, let challenge, mailbox?.isConfirmed(challenge) == true else { return }
-    complete()
+    complete(fullAccess: true)
   }
   func acceptInputProof(_ text: String, request: String) {
-    guard !isComplete, KeyboardSetupInputProof.isRequest(request) else { return }
+    guard !isComplete, let challenge, request == KeyboardSetupInputProof.request(challenge) else { return }
     if text == KeyboardSetupInputProof.response(request, fullAccess: true) {
-      complete()
+      complete(fullAccess: true)
     } else if text == KeyboardSetupInputProof.response(request, fullAccess: false) {
-      error = "已切换到恋爱键盘，但「允许完全访问」还未开启。"
+      if verifiesAdditionOnly {
+        complete(fullAccess: false)
+      } else {
+        fullAccessIsMissing = true
+        error = "已切换到恋爱键盘，但「允许完全访问」还未开启。"
+      }
     }
   }
-  private func complete() {
-    defaults.set(true, forKey: completedKey)
+  private func complete(fullAccess: Bool) {
+    verifiedFullAccess = fullAccess
+    if savesCompletion { defaults.set(true, forKey: completedKey) }
     isComplete = true
     error = ""
   }
   func willOpenSettings() {
+    fullAccessIsMissing = false
     // Recheck the permission after a settings visit; an earlier receipt must not suffice.
     if !isComplete { challenge = UUID(); prepare() }
     waitingForSettings = true

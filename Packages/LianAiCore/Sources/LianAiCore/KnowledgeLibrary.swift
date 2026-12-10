@@ -130,6 +130,13 @@ public final class KnowledgeLibrary {
     let state = try read()
     return KnowledgeSnapshot(revision: state.revision, document: state.selectedDocument)
   }
+  /// A different selection affects the next generation. A removed, edited or
+  /// disabled source still invalidates replies made from that document.
+  public func canUseResult(from snapshot: KnowledgeSnapshot) -> Bool {
+    guard let state = try? read() else { return false }
+    guard let source = snapshot.document else { return true }
+    return state.documents.contains(source)
+  }
   public func isCurrent(_ snapshot: KnowledgeSnapshot) -> Bool {
     (try? read().revision) == snapshot.revision
   }

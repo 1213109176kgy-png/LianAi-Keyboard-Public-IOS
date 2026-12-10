@@ -123,7 +123,7 @@ final class KeyboardExtensionTests: XCTestCase {
     XCTAssertTrue(app.buttons["2/2"].exists, "常用表情必须包含完整40项")
     XCTAssertTrue(app.buttons["😁"].exists)
     capture("系统键盘-常用表情第二页", app)
-    app.buttons["返回键盘"].tap()
+    app.buttons["返回"].tap()
     XCUIDevice.shared.orientation = .landscapeLeft
     defer { XCUIDevice.shared.orientation = .portrait }
     XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: visible, object: app.buttons["MNO"])], timeout: 5), .completed)

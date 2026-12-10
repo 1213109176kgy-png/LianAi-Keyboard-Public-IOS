@@ -156,14 +156,14 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
-    showingSetupVerification = false
+    respondedToSetupRequest = nil
     inputActive = false
     document = nil
     typingSignature = nil
     closeScreenshotPicker()
     cancelVoice()
     store.reload()
-    if let resultKnowledge, !KnowledgeLibrary.shared.isCurrent(resultKnowledge) {
+    if let resultKnowledge, !KnowledgeLibrary.shared.canUseResult(from: resultKnowledge) {
       options = []; self.resultKnowledge = nil
     }
     let defaults = UserDefaults(suiteName: Product.group)
@@ -218,7 +218,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     refreshSetupVerification()
   }
   override func viewWillDisappear(_ animated: Bool) {
-    showingSetupVerification = false
+    respondedToSetupRequest = nil
     inputActive = false
     document = nil
     cancelVoice()
@@ -252,17 +252,19 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     let proxy = textDocumentProxy
     return (proxy.documentContextBeforeInput ?? "") + (proxy.selectedText ?? "") + (proxy.documentContextAfterInput ?? "")
   }
+  private var respondedToSetupRequest: String?
   private func refreshSetupVerification() {
-    let isSetup = KeyboardSetupInputProof.isRequest(setupVerificationContext)
-    if isSetup != showingSetupVerification {
-      showingSetupVerification = isSetup
-      if isSetup {
-        try? KeyboardSetupChannel.mailbox()?.confirmFromKeyboard(hasFullAccess: hasFullAccess)
-      }
-      render()
+    let request = setupVerificationContext
+    guard KeyboardSetupInputProof.isRequest(request), request != respondedToSetupRequest else { return }
+    respondedToSetupRequest = request
+    Task { @MainActor [weak self] in
+      guard let self, inputActive, setupVerificationContext == request else { return }
+      let proxy = textDocumentProxy
+      let tailLength = (proxy.selectedText?.count ?? 0) + (proxy.documentContextAfterInput?.count ?? 0)
+      if tailLength > 0 { proxy.adjustTextPosition(byCharacterOffset: tailLength) }
+      proxy.insertText(hasFullAccess ? ":YES" : ":NO")
     }
   }
-  private var showingSetupVerification = false
   private func updateDocument() {
     let identifier = currentDocument
     if document != identifier || identifier == nil {
@@ -426,23 +428,6 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     return l
   }
   private func render() {
-    if showingSetupVerification {
-      view.backgroundColor = bg
-      rootStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-      typingSignature = nil
-      renderingHeight = compact ? 136 : 170
-      height?.constant = renderingHeight
-      let verify = key("验证权限", primary: true) { [weak self] in
-        guard let self, KeyboardSetupInputProof.isRequest(setupVerificationContext) else { return }
-        let proxy = textDocumentProxy
-        let tailLength = (proxy.selectedText?.count ?? 0) + (proxy.documentContextAfterInput?.count ?? 0)
-        if tailLength > 0 { proxy.adjustTextPosition(byCharacterOffset: tailLength) }
-        proxy.insertText(hasFullAccess ? ":YES" : ":NO")
-      }
-      verify.accessibilityIdentifier = "keyboardVerifyAccess"
-      row([verify], height: 44)
-      return
-    }
     guard isViewLoaded, !preparingVoice else { return }
     if voiceBanner != nil {
       if voiceRequest == nil { clearVoiceSetupRequest() }
@@ -468,7 +453,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       $0.removeFromSuperview()
     }
     renderingHeight = compact ? (["帮你回", "超会说"].contains(mode) ? 290 : 210)
-      : mode == "帮你回" ? 447 : mode == "超会说" ? 527 : 335
+      : mode == "帮你回" ? 447 : mode == "超会说" ? 533 : 335
     stack.spacing = compact ? 4 : 7
     if mode == "键盘" && (!rime.preedit.isEmpty || !englishBuffer.isEmpty) {
       candidatesBar()
@@ -513,7 +498,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     let signature = "\(mode)|\(english)|\(settings.layout)|\(compact)|\(dark)"
     let rebuild = typingSignature != signature || typingPrefix == nil || typingKeys == nil
     rootStack.spacing = compact ? 4 : 7
-    renderingHeight = compact ? (editingLocalText ? 290 : 210) : mode == "超会说" ? 527 : 335
+    renderingHeight = compact ? (editingLocalText ? 290 : 210) : mode == "超会说" ? 533 : 335
     if rebuild {
       letterKeys.removeAll()
       rootStack.arrangedSubviews.forEach { rootStack.removeArrangedSubview($0); $0.removeFromSuperview() }
@@ -865,7 +850,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       textDocumentProxy.documentContextBeforeInput?.trimmingCharacters(in: .whitespaces) ?? ""
     return before.isEmpty || ".!?。！？\n".contains(before.last!)
   }
-  private func backspace() {
+  private func backspace(refreshLayout: Bool = true) {
     if !rime.preedit.isEmpty {
       let committed = rime.delete()
       if rime.preedit.isEmpty && !editingLocalText {
@@ -891,12 +876,28 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       textDocumentProxy.deleteBackward()
     }
     tracker.invalidate()
-    render()
+    if refreshLayout { render() }
+    else if editingLocalText { updateDraftEditor() }
   }
   private func deleteKey() -> InputKey {
-    let b = key("⌫", special: true, immediate: true) { [weak self] in self?.backspace() }
-    b.enableDeleteRepeat()
-    return b
+    let button = key("⌫", special: true) { [weak self] in self?.backspace() }
+    var repeatedDocument: UUID?
+    button.enableDeleteRepeat { [weak self] in
+      guard let self, inputActive, let current = currentDocument else { return false }
+      if repeatedDocument == nil {
+        updateDocument()
+        repeatedDocument = current
+      }
+      guard repeatedDocument == current else { return false }
+      // Rebuilding a symbol or number panel removes the key under the finger.
+      backspace(refreshLayout: false)
+      return true
+    }
+    button.holdEnded = { [weak self] _ in
+      repeatedDocument = nil
+      if let self, inputActive { render() }
+    }
+    return button
   }
   private func space() {
     if !rime.preedit.isEmpty {
@@ -1014,14 +1015,23 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         }, height: 31)
     }
     if kaomoji {
-      row(
-        KeyboardPalette.kaomoji.map { v in
-          key(v) { [weak self] in
-            if v != "关闭" { self?.insert(v) }
-            self?.kaomoji = false
-            self?.render()
-          }
-        }, height: 30)
+      let strip = KeyboardChoiceStrip(spacing: 8)
+      strip.accessibilityIdentifier = "keyboardKaomoji"
+      let stripHeight: CGFloat = compact ? 28 : 34
+      strip.heightAnchor.constraint(equalToConstant: stripHeight).isActive = true
+      strip.update(KeyboardPalette.kaomoji, make: { value in
+        key(value, special: true) { [weak self] in
+          self?.insert(value)
+          self?.kaomoji = false
+          self?.render()
+        }
+      }) { button, _ in
+        button.titleLabel?.font = .systemFont(ofSize: 14)
+        button.textPadding = UIEdgeInsets(top: 0, left: 9, bottom: 0, right: 9)
+        return max(54, (button.titleLabel?.intrinsicContentSize.width ?? 0) + 18)
+      }
+      stack.addArrangedSubview(strip)
+      renderingHeight += stripHeight + stack.spacing
     }
     if includeSpelling && !rime.preedit.isEmpty {
       spellingBar()
@@ -1045,9 +1055,9 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       t9Key("DEF", digit: "3"), deleteKey(),
     ])
     row([
-      key("#@¥", special: true) { [weak self] in
+      key("符", special: true) { [weak self] in
         self?.flush()
-        self?.symbolPage = 1
+        self?.symbolPage = KeyboardPalette.chineseSymbolPage
         self?.render()
       }, t9Key("GHI", digit: "4"),
       t9Key("JKL", digit: "5"), t9Key("MNO", digit: "6"),
@@ -1085,7 +1095,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private func numberKeyboard() {
     renderingHeight -= compact ? 28 : 51
     let rows = [["拼音", "1", "2", "3", "⌫"], ["#@¥", "4", "5", "6", "更多"],
-      ["ABC", "7", "8", "9"], ["☺", "，", "0", "空格"]]
+      ["ABC", "7", "8", "9"], ["☺", ".", "0", "空格"]]
     var cells: [(UIView, Int, Int, Int, Int)] = []
     for (r, values) in rows.enumerated() {
       for (c, value) in values.enumerated() {
@@ -1161,10 +1171,18 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     third.append(deleteKey())
     row(third)
+    let language = key(english ? "拼" : "英", special: true) { [weak self] in
+      self?.flush()
+      self?.english.toggle()
+      self?.render()
+    }
+    language.accessibilityIdentifier = "keyboardLanguageSwitch"
+    language.accessibilityLabel = english ? "切换到拼音" : "切换到英文"
     let bottomKeys = [
+      language,
       key("符", special: true) { [weak self] in
         self?.flush()
-        self?.symbolPage = 0
+        self?.symbolPage = self?.english == true ? 0 : KeyboardPalette.chineseSymbolPage
         self?.render()
       },
       key("☺", special: true) { [weak self] in
@@ -1172,16 +1190,12 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         self?.emoji = true
         self?.render()
       },
-      key(english ? "EN/中" : "中/EN", special: true) { [weak self] in
-        self?.flush()
-        self?.english.toggle()
-        self?.render()
-      }, spaceKey(), enterKey(),
+      spaceKey(), enterKey(),
     ]
     row(bottomKeys, equal: false)
     let space = bottomKeys[3]
-    for (index, ratio) in [(0, 0.32), (1, 0.32), (2, 0.50), (4, 0.50)] {
-      bottomKeys[index].widthAnchor.constraint(equalTo: space.widthAnchor, multiplier: ratio).isActive = true
+    for (index, weight) in [(0, 0.30), (1, 0.32), (2, 0.32), (4, 0.50)] {
+      bottomKeys[index].widthAnchor.constraint(equalTo: space.widthAnchor, multiplier: weight / 1.20).isActive = true
     }
   }
   private let symbols = KeyboardPalette.symbols
@@ -1198,10 +1212,10 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         self?.render()
       },
       key("‹", special: true) { [weak self] in
-        self?.symbolPage = (page + 2) % 3; self?.render()
+        self?.symbolPage = (page + symbols.count - 1) % symbols.count; self?.render()
       },
       key("›", special: true) { [weak self] in
-        self?.symbolPage = (page + 1) % 3; self?.render()
+        self?.symbolPage = (page + 1) % symbols.count; self?.render()
       }, spaceKey(), deleteKey(), enterKey(),
     ]
     row(controls, equal: false)
@@ -1234,7 +1248,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     row(
       [
-        key("返回键盘", special: true) { [weak self] in
+        key("返回", special: true) { [weak self] in
           self?.emoji = false
           self?.render()
         },
@@ -1450,10 +1464,11 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   private func aiSelector(_ caption: String, value: String) -> InputKey {
     let button = key("") {}
-    button.backgroundColor = .clear
+    button.backgroundColor = color(dark ? 0x40343B : 0xFFF1F6)
+    button.layer.cornerRadius = 12
     button.accessibilityLabel = caption + "：" + value
-    let title = label(caption, size: compact ? 9 : 10, color: dark ? muted : color(0x81777C))
-    let current = label(value, size: compact ? 10 : 12, color: dark ? color(0xFF9FBE) : color(0xB7426D))
+    let title = label(caption, size: compact ? 10 : 11, color: dark ? muted : color(0x81777C))
+    let current = label(value, size: compact ? 12 : 14, color: dark ? color(0xFF9FBE) : color(0xB7426D))
     for item in [title, current] { item.numberOfLines = 1; item.lineBreakMode = .byTruncatingTail }
     title.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
     current.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -1466,8 +1481,8 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     let valueRow = UIStackView(arrangedSubviews: [current, arrow])
     valueRow.alignment = .center
     valueRow.spacing = 3
-    title.textAlignment = .center
-    current.textAlignment = .center
+    title.textAlignment = .left
+    current.textAlignment = .left
     let content = UIStackView(arrangedSubviews: [title, valueRow])
     content.axis = .vertical
     content.alignment = .center
@@ -1480,17 +1495,16 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       content.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 8),
       content.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -8),
       content.centerYAnchor.constraint(equalTo: button.centerYAnchor),
-      valueRow.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor),
+      valueRow.widthAnchor.constraint(equalTo: content.widthAnchor),
       title.widthAnchor.constraint(equalTo: content.widthAnchor),
     ])
     return button
   }
   private func aiControls(includeRelation: Bool) -> UIStackView {
     let controls = UIStackView()
-    controls.backgroundColor = color(dark ? 0x40343B : 0xFFF5F8)
-    controls.layer.cornerRadius = 12
+    controls.spacing = compact ? 6 : 8
     controls.distribution = .fillEqually
-    controls.heightAnchor.constraint(equalToConstant: compact ? 30 : 42).isActive = true
+    controls.heightAnchor.constraint(equalToConstant: AIResultPanel.selectorHeight(compact: compact)).isActive = true
     if includeRelation {
       let button = aiSelector("聊天对象", value: relation)
       button.accessibilityIdentifier = "aiRelationSelector"
@@ -1566,8 +1580,8 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     // the mode tabs instead of stretching a fixed-height stack of gray keys.
     renderingHeight = compact ? 290 : polish ? 492 : 476
     let send: (() -> Void)?
-    if !polish, canSendSelectedReply {
-      send = { [weak self] in self?.sendSelectedReply() }
+    if canSendSelectedResult {
+      send = { [weak self] in self?.sendSelectedResult() }
     } else { send = nil }
     let panel = AIResultPanel(polish: polish, compact: compact, dark: dark,
       loading: loading, emotion: emotion, options: options,
@@ -1576,25 +1590,25 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       },
       choose: { [weak self] value in
         guard let self else { return }
-        guard let resultKnowledge, KnowledgeLibrary.shared.isCurrent(resultKnowledge) else {
+        guard let resultKnowledge, KnowledgeLibrary.shared.canUseResult(from: resultKnowledge) else {
           options = []; showError("知识库已变更，请重新生成"); return
         }
         updateDocument(); feedback(); safeInsert(value)
-        if !polish { render() }
+        render()
       },
       retry: choiceAction { [weak self] in self?.generate() },
       newContent: choiceAction { [weak self] in self?.startNewPolishDraft() }, send: send,
       selectors: loading ? nil : aiControls(includeRelation: polish))
     stack.addArrangedSubview(panel)
   }
-  private var canSendSelectedReply: Bool {
-    guard mode == "帮你回", !loading, !options.isEmpty, let document,
+  private var canSendSelectedResult: Bool {
+    guard (mode == "帮你回" || mode == "超会说"), !loading, !options.isEmpty, let document,
       currentDocument == document, textDocumentProxy.returnKeyType == .send else { return false }
     return tracker.replacementDeletionCount(before: textDocumentProxy.documentContextBeforeInput,
       selected: textDocumentProxy.selectedText) > 0
   }
-  private func sendSelectedReply() {
-    guard canSendSelectedReply else { render(); return }
+  private func sendSelectedResult() {
+    guard canSendSelectedResult else { render(); return }
     feedback()
     tracker.invalidate()
     textDocumentProxy.insertText("\n")
@@ -1615,9 +1629,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         guard let self, let index = Int(value), choices.indices.contains(index) else { return }
         do {
           try KnowledgeLibrary.shared.select(choices[index].0)
-          cancelWork()
-          resultKnowledge = nil
-          options = []
+          // A new selection applies to the next generation, like style and relation.
         } catch { showError(error.localizedDescription) }
       }
       render()

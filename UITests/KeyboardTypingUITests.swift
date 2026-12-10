@@ -65,7 +65,7 @@ final class KeyboardTypingUITests: XCTestCase {
       predicate: NSPredicate(format: "value == %@", String(repeating: "你好", count: rounds) + "hello "),
       object: app.textViews["trialInput"])
     XCTAssertEqual(XCTWaiter.wait(for: [english], timeout: 5), .completed, app.debugDescription)
-    app.buttons["中/EN"].tap()
+    app.buttons["keyboardLanguageSwitch"].tap()
     XCTAssertTrue(app.buttons["t9Key.6"].exists)
     let screenshot = XCTAttachment(screenshot: app.screenshot())
     screenshot.name = "连续输入-移除底部占位条"

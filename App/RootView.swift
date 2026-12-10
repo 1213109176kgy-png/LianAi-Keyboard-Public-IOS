@@ -79,7 +79,6 @@ struct RootView: View {
         if phase == .active {
           store.reload(persistPruned: true)
           model.resumeKeyboardRequest()
-          model.keyboardSetup.checkCompletion()
           Task { await model.refreshSubscription() }
         }
       }

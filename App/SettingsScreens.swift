@@ -406,7 +406,7 @@ struct GuideScreen: View {
       }
       SectionLabel("文字键盘")
       Card {
-        guide("keyboard", "切换中文与英文", "顶部选择键盘，点击 ABC 或中/EN 切换；在键盘管理中选择 26 键或九宫格。")
+        guide("keyboard", "切换中文与英文", "顶部选择键盘，点击 ABC、「英」或「拼」切换；在键盘管理中选择 26 键或九宫格。")
         Divider()
         guide("sliders_horizontal", "快速输入标点", "九宫格的「，。?!」键展开标点条，选择其他标点自动替换预插的逗号。")
         Divider()

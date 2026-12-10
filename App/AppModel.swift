@@ -40,13 +40,18 @@ final class AppModel: ObservableObject {
   @Published var knowledgeDetail = false
   @Published var openingAppStore = false
   let keyboardSetup = KeyboardSetupCoordinator()
+  var returnedFromKeyboardAISetup = false
+  private var keyboardAISetupPage: Page?
+  func openKeyboardAISetupPage(_ destination: Page) {
+    keyboardAISetupPage = destination
+    navigate(destination)
+  }
   func presentInitialKeyboardSetup() {
     #if DEBUG
     // Existing focused UI previews retain their own entry point. Normal launches
     // (including the onboarding UI test) always exercise the real first-run path.
     if ProcessInfo.processInfo.environment["LIANAI_PREVIEW_PAGE"] != nil { return }
     #endif
-    keyboardSetup.prepare()
     if !keyboardSetup.hasCompletedBefore, !keyboardSetup.isComplete, dialog == nil { dialog = .setup }
   }
   var versionLabel: String {
@@ -69,7 +74,13 @@ final class AppModel: ObservableObject {
     case .models: parent = cloudReturnPage
     default: parent = .settings
     }
+    let resumesSetup = keyboardAISetupPage == page
+    if resumesSetup { keyboardAISetupPage = nil }
     withAnimation(.easeOut(duration: 0.2)) { page = parent }
+    if resumesSetup {
+      returnedFromKeyboardAISetup = true
+      dialog = .setup
+    }
   }
   func tab(_ next: Page) {
     let move: () -> Void = { [weak self] in withAnimation(.easeOut(duration: 0.2)) { self?.page = next } }

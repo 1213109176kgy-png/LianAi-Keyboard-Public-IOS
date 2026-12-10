@@ -486,7 +486,7 @@ extension KeyboardAIFlowTests {
     assertHost(app, "第一条话术")
     capture("安卓对齐-超会说-写新内容", app)
   }
-  func testKnowledgeSelectionInvalidatesResultsAndKeepsHostText() {
+  func testKnowledgeSelectionKeepsResultsAndHostText() {
     let app = launch("success")
     requestReply(app)
     XCTAssertTrue(waitVisible(app.buttons["aiResult.0"]))
@@ -496,14 +496,15 @@ extension KeyboardAIFlowTests {
     let none = app.buttons["未选择知识库"]
     XCTAssertTrue(none.waitForExistence(timeout: 3), app.debugDescription)
     none.tap()
-    XCTAssertTrue(waitVisible(app.buttons["replyPaste"]))
-    XCTAssertFalse(app.buttons["aiResult.0"].exists)
-    assertHost(app, "第一条回复")
-    app.buttons["replyPaste"].tap()
     XCTAssertTrue(waitVisible(app.buttons["aiResult.0"]))
+    XCTAssertFalse(app.buttons["replyPaste"].exists)
+    assertHost(app, "第一条回复")
     XCTAssertTrue(app.buttons["aiKnowledge"].label.contains("未选择知识库"))
+    app.buttons["aiReplyReanalyze"].tap()
+    XCTAssertTrue(waitVisible(app.buttons["aiResult.0"]))
     app.buttons["aiKnowledge"].tap()
     app.buttons["狗头军师知识库"].tap()
-    XCTAssertTrue(waitVisible(app.buttons["replyPaste"]))
+    XCTAssertTrue(waitVisible(app.buttons["aiResult.0"]))
+    assertHost(app, "第一条回复")
   }
 }

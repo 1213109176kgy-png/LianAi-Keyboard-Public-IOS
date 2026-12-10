@@ -96,11 +96,11 @@ struct ProfileScreen: View {
       }
       SectionLabel("功能与设置")
       Card(spacing: 0) {
+        ActionRow(title: "键盘管理", detail: "快速切换九宫格和 26 键", icon: "keyboard") { model.navigate(.management) }
+        Divider()
         ActionRow(title: "设置", detail: "键盘、AI、数据与权限", icon: "sliders_horizontal") {
           model.navigate(.settings)
         }
-        Divider()
-        ActionRow(title: "键盘管理", detail: "快速切换九宫格和 26 键", icon: "keyboard") { model.navigate(.management) }
         Divider()
         ActionRow(title: "使用指引", detail: "查看键盘与 AI 功能说明", icon: "book_open") {
           model.navigate(.guide)

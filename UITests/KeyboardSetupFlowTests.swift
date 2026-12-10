@@ -60,14 +60,14 @@ final class KeyboardSetupFlowTests: XCTestCase {
     XCTAssertTrue(toggle.waitForExistence(timeout: 5), settings.debugDescription)
     return toggle
   }
-  private func chooseKeyboard(_ app: XCUIApplication) {
+  private func chooseKeyboard(_ app: XCUIApplication, until destination: XCUIElement) {
     let keyboard = app.buttons["keyboardMode.键盘"]
-    if app.buttons["keyboardVerifyAccess"].exists || (keyboard.waitForExistence(timeout: 3) && keyboard.isHittable) { return }
+    if destination.exists || (keyboard.waitForExistence(timeout: 3) && keyboard.isHittable) { return }
     let continueButton = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
     if continueButton.exists { continueButton.tap() }
     let next = app.buttons.matching(NSPredicate(format: "label IN %@", ["Next keyboard", "下一个键盘", "下一键盘"])).firstMatch
     if !next.waitForExistence(timeout: 5) {
-      if app.buttons["keyboardSetupContinueToAI"].exists || app.buttons["keyboardVerifyAccess"].exists { return }
+      if destination.exists || keyboard.exists { return }
       XCTFail("找不到输入法切换键：" + app.debugDescription)
       return
     }
@@ -101,36 +101,37 @@ final class KeyboardSetupFlowTests: XCTestCase {
     let access = accessSwitch(settings)
     XCTAssertEqual(access.value as? String, "0", "全新模拟器应尚未授予完全访问")
     app.activate()
-    app.buttons["已添加，继续"].tap()
-    XCTAssertEqual(app.staticTexts["keyboardSetupStatus"].label, "允许完全访问")
-    app.buttons["验证权限"].tap()
+    let accessStep = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+      "keyboardSetupStatus", "允许完全访问")).firstMatch
     app.buttons["keyboardSetupActivate"].tap()
-    chooseKeyboard(app)
-    let verify = app.buttons["keyboardVerifyAccess"]
-    XCTAssertTrue(verify.waitForExistence(timeout: 10), app.debugDescription)
-    verify.tap()
-    XCTAssertTrue(app.staticTexts["已切换到恋爱键盘，但「允许完全访问」还未开启。"].waitForExistence(timeout: 5))
-    XCTAssertFalse(app.staticTexts["keyboardSetupComplete"].exists)
-    XCTAssertEqual(app.staticTexts["keyboardSetupStatus"].label, "允许完全访问")
-    capture("已启用但未完全访问-保持未完成", app)
-    app.buttons["返回检查完全访问"].tap()
+    chooseKeyboard(app, until: accessStep)
+    XCTAssertTrue(accessStep.waitForExistence(timeout: 10), app.debugDescription)
     app.buttons["keyboardSetupSettings"].tap()
     XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
-    let enabled = accessSwitch(settings)
-    let inner = enabled.descendants(matching: .switch).firstMatch
-    if inner.exists { inner.tap() } else { enabled.tap() }
+    _ = accessSwitch(settings)
+    app.activate()
+    app.buttons["keyboardSetupActivate"].tap()
+    let denied = app.staticTexts["已切换到恋爱键盘，但「允许完全访问」还未开启。"]
+    chooseKeyboard(app, until: denied)
+    XCTAssertTrue(denied.waitForExistence(timeout: 10), app.debugDescription)
+    XCTAssertEqual(app.staticTexts["keyboardSetupStatus"].label, "允许完全访问")
+    app.buttons["keyboardSetupSettings"].tap()
+    XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
+    let permission = accessSwitch(settings)
+    let inner = permission.descendants(matching: .switch).firstMatch
+    if inner.exists { inner.tap() } else { permission.tap() }
     let allow = settings.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["允许", "Allow"])).firstMatch
     if allow.waitForExistence(timeout: 3) { allow.tap() }
-    XCTAssertEqual(enabled.value as? String, "1")
+    XCTAssertEqual(permission.value as? String, "1")
     // Relaunch also verifies recovery if the containing app was terminated while
     // Settings changed the keyboard's access. Do not depend on a suspended process.
     app.launch()
-    // The real keyboard records its Full Access receipt when it appears on return.
-    if !app.staticTexts["keyboardSetupVerified"].waitForExistence(timeout: 8) {
-      app.buttons["keyboardSetupActivate"].tap()
-      chooseKeyboard(app)
-      if verify.exists { verify.tap() }
-    }
+    app.buttons["keyboardSetupActivate"].tap()
+    let switchStep = app.staticTexts["切换到恋爱键盘"]
+    chooseKeyboard(app, until: switchStep)
+    XCTAssertTrue(switchStep.waitForExistence(timeout: 10))
+    app.buttons["keyboardSetupActivate"].tap()
+    chooseKeyboard(app, until: app.buttons["keyboardSetupContinueToAI"])
     XCTAssertTrue(app.buttons["keyboardSetupContinueToAI"].waitForExistence(timeout: 10))
     app.buttons["keyboardSetupContinueToAI"].tap()
     XCTAssertTrue(app.staticTexts["keyboardSetupComplete"].waitForExistence(timeout: 10), app.debugDescription)

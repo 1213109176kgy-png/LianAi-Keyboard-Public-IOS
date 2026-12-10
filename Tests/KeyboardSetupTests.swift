@@ -63,4 +63,26 @@ final class KeyboardSetupTests: XCTestCase {
     XCTAssertTrue(resumed.isComplete)
     XCTAssertFalse(KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox).waitingForSettings)
   }
+  func testAdditionDoesNotGrantAccessAndPreviousProofCannotAdvanceNewStep() async throws {
+    let suite = "keyboard.setup.tests." + UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let setup = KeyboardSetupCoordinator(defaults: defaults, mailbox: nil)
+    let addition = setup.beginVerification(additionOnly: true, savesCompletion: false)
+    setup.acceptInputProof(KeyboardSetupInputProof.response(addition, fullAccess: false), request: addition)
+    XCTAssertTrue(setup.isComplete)
+    XCTAssertFalse(setup.hasCompletedBefore)
+    XCTAssertFalse(setup.verifiedFullAccess)
+
+    let access = setup.beginVerification(additionOnly: false, savesCompletion: false)
+    setup.acceptInputProof(KeyboardSetupInputProof.response(addition, fullAccess: true), request: addition)
+    XCTAssertFalse(setup.isComplete)
+    setup.acceptInputProof(KeyboardSetupInputProof.response(access, fullAccess: false), request: access)
+    XCTAssertTrue(setup.fullAccessIsMissing)
+    XCTAssertFalse(setup.isComplete)
+    let alreadyAllowed = setup.beginVerification(additionOnly: true, savesCompletion: false)
+    setup.acceptInputProof(KeyboardSetupInputProof.response(alreadyAllowed, fullAccess: true), request: alreadyAllowed)
+    XCTAssertTrue(setup.verifiedFullAccess)
+    XCTAssertFalse(setup.hasCompletedBefore)
+  }
 }
