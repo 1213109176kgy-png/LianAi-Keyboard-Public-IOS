@@ -19,24 +19,37 @@ final class KeyboardSetupFlowTests: XCTestCase {
       if settings.navigationBars["设置"].exists || settings.navigationBars["Settings"].exists { break }
       if settings.navigationBars.buttons.firstMatch.exists { settings.navigationBars.buttons.firstMatch.tap() }
     }
-    let general = find(["通用", "General"])
-    for _ in 0..<5 {
-      if general.isHittable { break }
-      settings.swipeUp()
-    }
-    XCTAssertTrue(general.isHittable, settings.debugDescription)
-    general.tap()
+    let keyboards = settings.descendants(matching: .any).matching(identifier: "KEYBOARDS").firstMatch
+    let generalBar = settings.navigationBars.matching(NSPredicate(format: "identifier IN %@", ["通用", "General"])).firstMatch
     let keyboardID = settings.descendants(matching: .any)
       .matching(identifier: "com.apple.settings.general.keyboard").firstMatch
-    let keyboardLabel = find(["键盘", "Keyboard"])
-    let keyboards = settings.descendants(matching: .any).matching(identifier: "KEYBOARDS").firstMatch
-    for _ in 0..<5 {
+    for _ in 0..<4 {
       if keyboards.exists { break }
-      if keyboardID.isHittable { keyboardID.tap(); break }
-      if keyboardLabel.isHittable { keyboardLabel.tap(); break }
-      settings.swipeUp()
+      if !generalBar.exists {
+        let root = settings.navigationBars.matching(NSPredicate(format: "identifier IN %@", ["设置", "Settings"])).firstMatch
+        for _ in 0..<6 {
+          if root.exists { break }
+          let back = settings.navigationBars.buttons.firstMatch
+          if back.exists { back.tap() }
+        }
+        let general = find(["通用", "General"])
+        for _ in 0..<4 {
+          if general.isHittable { break }
+          settings.swipeDown()
+        }
+        general.tap()
+        if !generalBar.waitForExistence(timeout: 3) { continue }
+      }
+      let keyboardLabel = find(["键盘", "Keyboard"])
+      for _ in 0..<5 {
+        if keyboardID.isHittable || keyboardLabel.isHittable { break }
+        settings.swipeUp()
+      }
+      if keyboardID.isHittable { keyboardID.tap() }
+      else if keyboardLabel.isHittable { keyboardLabel.tap() }
+      if keyboards.waitForExistence(timeout: 4) { break }
     }
-    XCTAssertTrue(keyboards.waitForExistence(timeout: 5), settings.debugDescription)
+    XCTAssertTrue(keyboards.exists, settings.debugDescription)
     keyboards.tap()
     if !find(["恋爱键盘"]).exists {
       settings.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "添加新键盘", "Add New Keyboard")).firstMatch.tap()

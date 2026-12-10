@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class NavigationTests: XCTestCase {
-  func testEveryPageUsesAndroidParentInsteadOfVisitHistory() {
+  func testEveryPageUsesAndroidParentInsteadOfVisitHistory() async {
     let expected: [Page: Page] = [
       .home: .home, .profile: .home, .test: .home,
       .subscription: .profile, .settings: .profile, .about: .profile, .guide: .profile,
@@ -19,7 +19,7 @@ final class NavigationTests: XCTestCase {
       XCTAssertEqual(model.page, parent, page.rawValue)
     }
   }
-  func testModelPageRemembersOnlyItsTwoAndroidEntryPoints() {
+  func testModelPageRemembersOnlyItsTwoAndroidEntryPoints() async {
     let model = AppModel()
     model.navigate(.models)
     model.back()
