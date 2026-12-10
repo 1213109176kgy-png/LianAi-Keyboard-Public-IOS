@@ -1212,10 +1212,14 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         self?.render()
       },
       key("‹", special: true) { [weak self] in
-        self?.symbolPage = (page + symbols.count - 1) % symbols.count; self?.render()
+        guard let self else { return }
+        symbolPage = (page + symbols.count - 1) % symbols.count
+        render()
       },
       key("›", special: true) { [weak self] in
-        self?.symbolPage = (page + 1) % symbols.count; self?.render()
+        guard let self else { return }
+        symbolPage = (page + 1) % symbols.count
+        render()
       }, spaceKey(), deleteKey(), enterKey(),
     ]
     row(controls, equal: false)
