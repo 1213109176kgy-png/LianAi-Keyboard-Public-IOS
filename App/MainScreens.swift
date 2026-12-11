@@ -21,7 +21,9 @@ struct HomeScreen: View {
       feature("zap", "情感分析", "AI读懂TA的情绪和暗示，回复不再尴尬", Color(hex: 0xE75480))
       SectionLabel("如何使用 · 4步快速上手")
       Card(spacing: 0) {
-        step("1", "启用恋爱键盘", "进入系统键盘设置并启用") { model.openKeyboardSetup() }
+        step("1", "添加恋爱键盘", "打开系统设置，点「键盘」并开启「恋爱键盘」") {
+          model.openKeyboardSetup(openAdditionSettings: true)
+        }.accessibilityIdentifier("homeAddKeyboard")
         Divider()
         step("2", "切换输入法", "在输入框中长按地球键选择恋爱键盘") { model.openKeyboardSetup() }
         Divider()
@@ -94,7 +96,7 @@ struct ProfileScreen: View {
             model.dialog = .changePassword
           }.accessibilityIdentifier("changePasswordEntry")
           Divider()
-          ActionRow(title: "注销账号", detail: "永久删除账号及关联数据", destructive: true) {
+          ActionRow(title: "注销账号", detail: "永久删除账号及关联数据", icon: "user_minus", destructive: true) {
             model.dialog = .deleteAccount
           }.accessibilityIdentifier("deleteAccountEntry")
         }

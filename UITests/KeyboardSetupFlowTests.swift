@@ -76,6 +76,30 @@ final class KeyboardSetupFlowTests: XCTestCase {
     XCTAssertTrue(choice.waitForExistence(timeout: 3), app.debugDescription)
     choice.tap()
   }
+  func testAddKeyboardEntryOpensSettingsAndRemainsAvailableAfterReturn() {
+    let app = XCUIApplication()
+    app.launch()
+    let add = app.buttons["keyboardSetupSettings"]
+    XCTAssertTrue(add.waitForExistence(timeout: 12))
+    XCTAssertEqual(add.label, "去添加恋爱键盘")
+    let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+    add.tap()
+    XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
+    app.activate()
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    XCTAssertEqual(add.label, "去添加恋爱键盘")
+    XCTAssertTrue(app.buttons["keyboardSetupActivate"].exists)
+    app.buttons["keyboardSetupClose"].tap()
+
+    let homeAdd = app.buttons["homeAddKeyboard"]
+    if !homeAdd.isHittable { app.swipeUp() }
+    homeAdd.tap()
+    XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
+    app.activate()
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    XCTAssertEqual(app.staticTexts["keyboardSetupStatus"].label, "添加恋爱键盘")
+  }
+
   /// Run on an isolated, freshly installed simulator. No test flags or fake permissions.
   func testFirstLaunchSettingsRoundTripRealPermissionAndNoRepeat() {
     let app = XCUIApplication()

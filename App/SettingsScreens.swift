@@ -349,7 +349,7 @@ struct PermissionScreen: View {
       Card {
         Hint("依次完成输入法和录音授权\n在线 AI 还需允许键盘完全访问")
         Text("输入法与系统权限").font(.system(size: 14, weight: .bold))
-        ActionRow(title: "启用恋爱键盘") { model.openKeyboardSetup() }
+        ActionRow(title: "添加恋爱键盘") { model.openKeyboardSetup(openAdditionSettings: true) }
         Divider()
         ActionRow(title: "切换输入法") { model.openKeyboardSetup() }
         Divider()

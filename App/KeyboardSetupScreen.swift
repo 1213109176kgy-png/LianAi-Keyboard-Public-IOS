@@ -74,25 +74,32 @@ struct KeyboardSetupScreen: View {
             Text(step == 1 ? "添加恋爱键盘" : step == 2 ? "允许完全访问" : "切换到恋爱键盘")
               .font(.system(size: 21, weight: .bold))
               .accessibilityIdentifier("keyboardSetupStatus")
-            if !readyToVerify && step < 3 {
-              verificationDescription(step == 1
-                ? "在设置中打开「键盘」，添加「恋爱键盘」，然后回到这里验证。若此页没有「键盘」，可从「通用 → 键盘 → 键盘」添加。"
-                : "在「键盘」中为恋爱键盘打开「允许完全访问」，然后回到这里验证。")
-              LAButton(title: step == 1 ? "去设置" : "去开启完全访问", action: openSettings)
+            if step == 1 {
+              description("点下方按钮打开系统设置，进入「键盘」，打开「恋爱键盘」开关。")
+              description("如果没有「键盘」选项，请到「设置 → 通用 → 键盘 → 键盘 → 添加新键盘」，选择「恋爱键盘」。")
+              LAButton(title: "去添加恋爱键盘", action: openSettings)
                 .accessibilityIdentifier("keyboardSetupSettings")
-              if step == 2 { backLink("上一步") { step = 1 } }
+              if !issue.isEmpty {
+                verificationDescription(issue)
+              } else if readyToVerify {
+                description("添加后点下方验证，再长按地球键选择「恋爱键盘」。")
+              }
+              verificationField
+              backLink("已添加，去验证", action: beginVerification)
+                .accessibilityIdentifier("keyboardSetupActivate")
+            } else if !readyToVerify && step == 2 {
+              verificationDescription("在「键盘」中为恋爱键盘打开「允许完全访问」，然后回到这里验证。")
+              LAButton(title: "去开启完全访问", action: openSettings)
+                .accessibilityIdentifier("keyboardSetupSettings")
+              backLink("上一步") { step = 1 }
             } else {
-              verificationDescription(step == 1
-                ? "长按地球键选择「恋爱键盘」，切换后会自动检查是否已添加。"
-                : "长按地球键选择「恋爱键盘」，切换后会自动验证。")
-              TextField("", text: $text)
-                .focused($focused).autocorrectionDisabled().textInputAutocapitalization(.never)
-                .frame(width: 1, height: 1).opacity(0.02).accessibilityHidden(true)
+              verificationDescription("长按地球键选择「恋爱键盘」，切换后会自动验证。")
+              verificationField
               if setup.fullAccessIsMissing {
                 LAButton(title: "前往设置开启权限", action: openSettings)
                   .accessibilityIdentifier("keyboardSetupSettings")
               } else {
-                LAButton(title: issue.isEmpty ? (step == 1 ? "验证是否已添加" : step == 2 ? "验证权限" : "验证键盘切换") : "重新验证", action: beginVerification)
+                LAButton(title: issue.isEmpty ? (step == 2 ? "验证权限" : "验证键盘切换") : "重新验证", action: beginVerification)
                   .accessibilityIdentifier("keyboardSetupActivate")
                 if !issue.isEmpty && step < 3 {
                   backLink("返回系统设置", action: openSettings)
@@ -132,24 +139,31 @@ struct KeyboardSetupScreen: View {
       guard !verificationRequest.isEmpty else { return }
       do { try await Task.sleep(for: .seconds(8)) } catch { return }
       guard !setup.isComplete, phase == .active, readyToVerify, issue.isEmpty else { return }
-      report("还没收到验证结果。请长按地球键，确认已选中「恋爱键盘」，再点此页的「重新验证」。")
+      report("还没收到验证结果。请长按地球键，确认已选中「恋爱键盘」，再回到此页验证。")
     }.task {
-      if model.returnedFromKeyboardAISetup {
+      if model.openAdditionSettingsOnPresentation {
+        model.openAdditionSettingsOnPresentation = false
+        step = 1
+        openSettings()
+      } else if model.returnedFromKeyboardAISetup {
         model.returnedFromKeyboardAISetup = false
         step = 3
         showAISetup = true
-      } else if setup.hasCompletedBefore {
-        recheckingExistingSetup = true
-        step = 2
-        readyToVerify = true
-      } else if step == 3 {
-        readyToVerify = true
+      } else {
+        if setup.hasCompletedBefore {
+          recheckingExistingSetup = true
+          step = 2
+          readyToVerify = true
+        } else if step == 3 {
+          readyToVerify = true
+        }
+        let returnedFromSettings = refresh()
+        if recheckingExistingSetup && !returnedFromSettings && !setup.isComplete {
+          await Task.yield()
+          beginVerification()
+        }
       }
-      let returnedFromSettings = refresh()
-      if recheckingExistingSetup && !returnedFromSettings && !setup.isComplete {
-        await Task.yield()
-        beginVerification()
-      }
+
       while !Task.isCancelled {
         if phase == .active, !verificationRequest.isEmpty { setup.checkCompletion() }
         do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
@@ -184,8 +198,15 @@ struct KeyboardSetupScreen: View {
     }
   }
 
+  private var verificationField: some View {
+    TextField("", text: $text)
+      .focused($focused).autocorrectionDisabled().textInputAutocapitalization(.never)
+      .frame(width: 1, height: 1).opacity(0.02).accessibilityHidden(true)
+  }
+
   private func beginVerification() {
     guard !setup.isComplete else { return }
+    readyToVerify = true
     issue = ""
     verificationRequest = setup.beginVerification(additionOnly: step == 1, savesCompletion: step == 3 || recheckingExistingSetup)
     text = verificationRequest
@@ -245,7 +266,7 @@ struct KeyboardSetupScreen: View {
       guard let url = URL(string: UIApplication.openSettingsURLString),
         await UIApplication.shared.open(url) else {
         _ = setup.didReturnFromSettings()
-        report("无法打开系统设置。请手动打开「设置 → 通用 → 键盘 → 键盘」。")
+        report("无法打开系统设置。请手动打开「设置 → 通用 → 键盘 → 键盘」，选择「恋爱键盘」。")
         return
       }
     }

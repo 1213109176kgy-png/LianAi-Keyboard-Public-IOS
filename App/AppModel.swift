@@ -92,7 +92,9 @@ final class AppModel: ObservableObject {
     else { move() }
   }
   func notice(_ text: String) { toast = text }
-  func openKeyboardSetup() {
+  var openAdditionSettingsOnPresentation = false
+  func openKeyboardSetup(openAdditionSettings: Bool = false) {
+    openAdditionSettingsOnPresentation = openAdditionSettings
     keyboardSetup.restartVerificationIfCompleted()
     dialog = .setup
   }
