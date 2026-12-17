@@ -455,6 +455,12 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     renderingHeight = compact ? (["帮你回", "超会说"].contains(mode) ? 290 : 210)
       : mode == "帮你回" ? 447 : mode == "超会说" ? 533 : 335
     stack.spacing = compact ? 4 : 7
+    let spellingAboveCandidates = mode == "键盘" && !english && !rime.preedit.isEmpty
+      && settings.layout == "九宫格拼音"
+    if spellingAboveCandidates {
+      spellingBar()
+      renderingHeight += 35
+    }
     if mode == "键盘" && (!rime.preedit.isEmpty || !englishBuffer.isEmpty) {
       candidatesBar()
     } else if settings.predictions && !predictions.isEmpty && mode == "键盘" {
@@ -487,7 +493,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       } else if english || settings.layout != "九宫格拼音" {
         qwerty()
       } else {
-        nineKey()
+        nineKey(includeSpelling: !spellingAboveCandidates)
       }
     }
   }
@@ -527,11 +533,12 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       resetTypingPrefix()
       prefix.arrangedSubviews.forEach { prefix.removeArrangedSubview($0); $0.removeFromSuperview() }
       prefixSignature = nextPrefix
+      if spelling && top == "candidates" { spellingBar() }
       if top == "candidates" { candidatesBar() }
       else if top == "predictions" { predictionBar() }
       else { header() }
+      if spelling && top != "candidates" { spellingBar() }
       if editingLocalText { draftPanel() }
-      if spelling { spellingBar() }
     } else {
       if composing { updateCandidateStrip() }
       if spelling { updateSpellingStrip() }
@@ -607,7 +614,17 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       }.prefix(8).map { InputCandidate(text: $0.term, comment: $0.hint, index: -1) }
       result = Array(custom) + result
     }
-    guard !selectedSpelling.isEmpty else { return result }
+    guard !selectedSpelling.isEmpty else {
+      guard !english, raw.count >= 2 else { return result }
+      let nineKey = settings.layout == "九宫格拼音"
+      var seen = Set(result.map { $0.text.lowercased() })
+      let mixed = Self.mixedEnglishWords.filter { word in
+        (nineKey ? Self.t9(word.lowercased()) : word.lowercased()) == raw.lowercased()
+          && seen.insert(word.lowercased()).inserted
+      }.prefix(3).map { InputCandidate(text: $0, comment: "", index: -1) }
+      result.insert(contentsOf: mixed, at: min(1, result.count))
+      return result
+    }
     let filtered = result.filter {
       InputLexicon.reading($0.text, digits: raw).split(separator: " ").first?.hasPrefix(
         selectedSpelling) == true
@@ -816,6 +833,8 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   private func type(_ text: String) {
     error = ""
+    kaomoji = false
+    punctuation = false
     punctuationInserted = false
     predictions = []
     if english {
@@ -2166,6 +2185,11 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     learningDefaults.set(learned, forKey: "englishLearning")
   }
+  private static let mixedEnglishWords = [
+    "OK", "yes", "no", "hi", "hey", "bye", "cool", "nice", "wow", "sorry", "sure", "good",
+    "love", "haha", "lol", "OMG", "BTW", "AI", "App", "iOS", "WiFi", "email",
+  ] + InputLexicon.common
+
   private static func t9(_ pinyin: String) -> String {
     let groups = ["abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"]
     return pinyin.compactMap { c in groups.firstIndex { $0.contains(c) }.map { String($0 + 2) } }

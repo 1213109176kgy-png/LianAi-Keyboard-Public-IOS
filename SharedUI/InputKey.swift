@@ -11,6 +11,7 @@ final class InputKey: UIButton {
   var holdMoved: ((Bool) -> Void)?
   var textPadding = UIEdgeInsets.zero
   private var gradient: CAGradientLayer?
+  private let pressOverlay = CALayer()
   private var repeated = false
   private var holding = false
   private var repeatTask: Task<Void, Never>?
@@ -21,6 +22,8 @@ final class InputKey: UIButton {
     setTitleColor(foreground, for: .normal)
     backgroundColor = background
     layer.cornerRadius = 9
+    pressOverlay.opacity = 0
+    layer.insertSublayer(pressOverlay, at: 0)
     titleLabel?.font = .systemFont(ofSize: 18)
     titleLabel?.adjustsFontSizeToFitWidth = true
     titleLabel?.minimumScaleFactor = 0.6
@@ -67,21 +70,43 @@ final class InputKey: UIButton {
   override func layoutSubviews() {
     super.layoutSubviews()
     gradient?.frame = bounds
+    pressOverlay.frame = bounds
+    pressOverlay.cornerRadius = layer.cornerRadius
     if textPadding != .zero { titleLabel?.frame = bounds.inset(by: textPadding) }
   }
-  override var isHighlighted: Bool { didSet { alpha = isHighlighted || holding ? 0.6 : 1 } }
+  override var isHighlighted: Bool {
+    didSet {
+      if oldValue != isHighlighted { updatePressAppearance() }
+    }
+  }
+  private func updatePressAppearance() {
+    let active = isHighlighted || holding
+    pressOverlay.removeAnimation(forKey: "release")
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    pressOverlay.backgroundColor = UIColor.systemPink.withAlphaComponent(0.32).cgColor
+    pressOverlay.opacity = active ? 1 : 0
+    CATransaction.commit()
+    if !active {
+      let release = CABasicAnimation(keyPath: "opacity")
+      release.fromValue = 1
+      release.toValue = 0
+      release.duration = 0.14
+      pressOverlay.add(release, forKey: "release")
+    }
+  }
   @objc private func longPress(_ gesture: UILongPressGestureRecognizer) {
     switch gesture.state {
     case .began:
       holding = true
-      alpha = 0.6
+      updatePressAppearance()
       repeated = true
       holdAction?()
     case .changed:
       holdMoved?(gesture.location(in: self).y < -45)
     case .ended, .cancelled, .failed:
       holding = false
-      alpha = isHighlighted ? 0.6 : 1
+      updatePressAppearance()
       holdEnded?(gesture.state != .ended || gesture.location(in: self).y < -45)
       repeatTask?.cancel()
       repeatTask = nil

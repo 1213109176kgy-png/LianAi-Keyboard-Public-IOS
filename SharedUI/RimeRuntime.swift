@@ -120,13 +120,11 @@ final class RimeRuntime {
     candidates = parseCandidates(window["candidates"])
   }
   @discardableResult private func consume(_ output: [AnyHashable: Any]) -> String? {
-    let previousRaw = raw
-    let previousDisplay = displayPreedit
     preedit = output["preedit"] as? String ?? ""
     raw = output["rawInput"] as? String ?? ""
     candidates = parseCandidates(output["candidates"])
-    displayPreedit = preedit
-    if nineKey, !raw.isEmpty, raw.contains(where: \.isNumber) {
+    displayPreedit = preedit.isEmpty ? raw : preedit
+    if nineKey, !raw.isEmpty, raw.allSatisfy(\.isNumber) {
       let code = raw.filter(\.isNumber)
       let readings = candidates.map {
         InputLexicon.reading($0.text, digits: code).filter(\.isLetter)
@@ -136,12 +134,7 @@ final class RimeRuntime {
       } else if let prefix = readings.first(where: { InputLexicon.code($0).hasPrefix(code) }) {
         displayPreedit = String(prefix.prefix(code.count))
       } else if preedit.isEmpty || preedit.contains(where: \.isNumber) {
-        let previousCode = previousRaw.filter(\.isNumber)
-        displayPreedit =
-          !previousCode.isEmpty && code.hasPrefix(previousCode) && !previousDisplay.isEmpty
-          ? previousDisplay.filter { $0.isLetter || $0 == " " }.trimmingCharacters(in: .whitespaces)
-            + "…"
-          : readings.first.map { $0 + "…" } ?? "…"
+        displayPreedit = raw
       }
     }
     return (output["commit"] as? String).flatMap { $0.isEmpty ? nil : $0 }
