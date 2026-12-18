@@ -132,14 +132,17 @@ enum InputLexicon {
       corrected = Array(sorted(nearby.map { index.words[$0] }.filter { oneEdit(query, $0.lowercased()) }).prefix(6))
     } else { corrected = [] }
     let customMatches = custom.filter { $0.lowercased().hasPrefix(query) }
-    var seen: Set<String> = []
-    return (customMatches + [prefix] + matches + corrected).filter {
+    // Space/return commit the first choice. Keep the exact typed text there,
+    // even when a custom word or a learned completion ranks above it.
+    var seen: Set<String> = [query]
+    let suggestions = (customMatches + matches + corrected).filter {
       seen.insert($0.lowercased()).inserted
     }.map { word in
       prefix == prefix.uppercased()
         ? word.uppercased()
         : prefix.first?.isUppercase == true ? word.prefix(1).uppercased() + word.dropFirst() : word
     }
+    return [prefix] + suggestions
   }
   private static func oneEdit(_ left: String, _ right: String) -> Bool {
     let a = Array(left)

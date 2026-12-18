@@ -14,6 +14,18 @@ enum KeyboardUITestSupport {
     return defaults?.string(forKey: scenarioKey)
   }
   static func bootstrap() {
+    // Only an explicitly launched Debug typing test changes these preferences.
+    // The extension reloads this shared snapshot when the host opens the field.
+    if let layout = ProcessInfo.processInfo.environment["LIANAI_TYPING_UI_TEST_LAYOUT"],
+      ["九宫格拼音", "26键全键盘拼音"].contains(layout) {
+      var settings = Settings()
+      settings.layout = layout
+      settings.capitalize = false
+      settings.predictions = false
+      settings.predictionLearning = false
+      settings.volume = 0
+      SharedStore.shared.settings = settings
+    }
     // Live result-page reviews can seed benign source text from the host app
     // without switching the network transport or importing a runner clipboard.
     if let source = ProcessInfo.processInfo.environment["LIANAI_REVIEW_SOURCE"], !source.isEmpty {

@@ -5,6 +5,79 @@ import LianAiCore
 
 @MainActor
 final class RimeIntegrationTests: XCTestCase {
+  func testLongCompositionAndEveryBackspaceKeepFullInputOnBothLayouts() throws {
+    let runtime = RimeRuntime()
+    defer { runtime.close() }
+    let phrase = "nihaojintiantianqihenhao"
+    for nineKey in [false, true] {
+      runtime.start(nineKey: nineKey)
+      XCTAssertTrue(runtime.ready, runtime.error)
+      let keys = nineKey ? InputLexicon.code(phrase) : phrase
+      var expected = ""
+      for key in keys {
+        expected.append(key)
+        XCTAssertNil(runtime.key(String(key)), "连续输入时不应提前上屏")
+        XCTAssertEqual(runtime.raw, expected)
+      }
+      while !expected.isEmpty {
+        let visible = runtime.displayPreedit.filter { !$0.isWhitespace && $0 != "'" }
+        let normalized = nineKey && visible.allSatisfy(\.isLetter) ? InputLexicon.code(visible) : visible
+        XCTAssertEqual(normalized, expected, "长串拼音不能省略或改写任一按键")
+        XCTAssertNil(runtime.delete())
+        expected.removeLast()
+        XCTAssertEqual(runtime.raw, expected, "退格每次只能删除一个按键")
+      }
+      XCTAssertTrue(runtime.displayPreedit.isEmpty)
+      XCTAssertTrue(runtime.candidates.isEmpty)
+    }
+  }
+
+  func testRepeatedChineseSelectionsStartFreshAfterLayoutChange() throws {
+    let runtime = RimeRuntime()
+    defer { runtime.close() }
+    for nineKey in [true, false, true] {
+      runtime.start(nineKey: nineKey)
+      XCTAssertTrue(runtime.ready, runtime.error)
+      for _ in 0..<3 {
+        for key in (nineKey ? "64426" : "nihao") {
+          XCTAssertNil(runtime.key(String(key)))
+          if nineKey { runtime.more() }
+        }
+        let word = try XCTUnwrap(runtime.candidates.first { $0.text == "你好" })
+        XCTAssertEqual(runtime.choose(word.index), "你好")
+        XCTAssertTrue(runtime.raw.isEmpty && runtime.displayPreedit.isEmpty && runtime.candidates.isEmpty)
+      }
+    }
+  }
+
+  func testEnglishCompletionsPreserveTypedTextAsPrefixChanges() {
+    for prefix in ["hi", "OK", "yes", "He", "HEL", "hell", "hello", "hell", "he"] {
+      let choices = InputLexicon.completions(prefix, custom: [])
+      XCTAssertEqual(choices.first, prefix, "英文候选不能替换原始输入")
+      XCTAssertEqual(Set(choices.map { $0.lowercased() }).count, choices.count)
+      if prefix.lowercased().hasPrefix("he") {
+        XCTAssertTrue(choices.contains { $0.lowercased() == "hello" })
+      }
+    }
+  }
+
+  func testCustomAndLearnedEnglishCompletionsRequireExplicitSelection() {
+    let custom = ["hello", "Hello", "hero", "HE", "help", "help me"]
+    for prefix in ["h", "he", "He", "HE", "hE", "HeL", "hell", "hello", "hellp"] {
+      let choices = InputLexicon.completions(prefix, custom: custom,
+                                            learned: ["hello": 30, "hero": 40])
+      XCTAssertEqual(choices.first, prefix,
+                     "空格或回车必须提交原文，不可用自定义词或补全词替换")
+      XCTAssertEqual(Set(choices.map { $0.lowercased() }).count, choices.count,
+                     "原文、自定义词和词典匹配应大小写无关去重")
+    }
+    let choices = InputLexicon.completions("he", custom: custom)
+    XCTAssertEqual(Array(choices.prefix(3)), ["he", "hello", "hero"])
+    XCTAssertTrue(choices.contains("help me"), "自定义短语仍应可手动选择")
+    XCTAssertEqual(InputLexicon.completions("He", custom: ["hello"]).prefix(2), ["He", "Hello"])
+    XCTAssertEqual(InputLexicon.completions("HE", custom: ["hello"]).prefix(2), ["HE", "HELLO"])
+  }
+
   func testBundledReadingDataAndEnglishDictionary() {
     XCTAssertEqual(InputLexicon.reading("你好", digits: "64426"), "ni hao")
     XCTAssertEqual(InputLexicon.reading("重庆", digits: "246647464"), "chong qing")

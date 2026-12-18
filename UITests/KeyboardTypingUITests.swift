@@ -3,19 +3,230 @@ import XCTest
 @MainActor
 final class KeyboardTypingUITests: XCTestCase {
   nonisolated override func setUpWithError() throws { continueAfterFailure = false }
-  func testRepeatedTypingHasNoFooterGapAndKeepsGridAnchored() {
+  private func openKeyboard(layout: String = "九宫格拼音") -> XCUIApplication {
     let app = XCUIApplication()
     app.launchEnvironment["LIANAI_PREVIEW_PAGE"] = "test"
+    app.launchEnvironment["LIANAI_TYPING_UI_TEST_LAYOUT"] = layout
     app.launch()
     XCTAssertTrue(app.buttons["试用键盘"].waitForExistence(timeout: 10))
     app.buttons["试用键盘"].tap()
-    if !app.buttons["MNO"].waitForExistence(timeout: 3) {
+    let keys = app.otherElements["keyboardTypingKeys"]
+    if !keys.waitForExistence(timeout: 3) {
+      let welcome = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
+      if welcome.exists { welcome.tap() }
       let globe = app.buttons.matching(NSPredicate(format: "label IN %@", ["Next keyboard", "下一个键盘", "下一键盘"])).firstMatch
-      if globe.exists { globe.press(forDuration: 1) }
-      let choice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "恋爱键盘")).firstMatch
-      if choice.exists { choice.tap() }
+      if !keys.exists && globe.exists {
+        globe.press(forDuration: 1)
+        let choice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "恋爱键盘")).firstMatch
+        if choice.waitForExistence(timeout: 3) { choice.tap() }
+      }
     }
-    XCTAssertTrue(app.buttons["MNO"].waitForExistence(timeout: 8), app.debugDescription)
+    XCTAssertTrue(keys.waitForExistence(timeout: 8), app.debugDescription)
+    if layout == "九宫格拼音" {
+      XCTAssertTrue(app.buttons["t9Key.6"].exists, "应以九键拼音启动：\(app.debugDescription)")
+    } else {
+      XCTAssertTrue(keys.buttons.matching(NSPredicate(format: "label ==[c] %@", "q")).firstMatch.exists,
+                    "应以26键拼音启动：\(app.debugDescription)")
+      XCTAssertEqual(app.buttons["keyboardLanguageSwitch"].label, "切换到英文", "必须测试中文26键")
+    }
+    assertInput("", in: app)
+    return app
+  }
+
+  private func assertInput(_ expected: String, in app: XCUIApplication, line: UInt = #line) {
+    let predicate = expected.isEmpty ? NSPredicate(format: "exists == true AND (value == nil OR value == '')")
+      : NSPredicate(format: "value == %@", expected)
+    let matches = XCTNSPredicateExpectation(predicate: predicate, object: app.textViews["trialInput"])
+    XCTAssertEqual(XCTWaiter.wait(for: [matches], timeout: 4), .completed,
+                   "输入框内容不符：\(app.textViews["trialInput"].value as? String ?? "")", line: line)
+  }
+
+  private func type(_ text: String, in app: XCUIApplication, nineKey: Bool) {
+    let keys = app.otherElements["keyboardTypingKeys"]
+    for character in text {
+      let button = nineKey ? app.buttons["t9Key.\(character)"]
+        : keys.buttons.matching(NSPredicate(format: "label ==[c] %@", String(character))).firstMatch
+      XCTAssertTrue(button.isHittable, "按键不可点：\(character)")
+      button.tap()
+    }
+  }
+
+  private func normalizedComposition(_ text: String, nineKey: Bool) -> String {
+    let compact = text.lowercased().filter { !$0.isWhitespace && $0 != "'" }
+    guard nineKey else { return compact }
+    let groups = ["abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"]
+    return compact.map { character in
+      groups.firstIndex(where: { $0.contains(character) }).map { String($0 + 2) } ?? String(character)
+    }.joined()
+  }
+
+  private func assertComposition(_ expected: String, after prefix: String, in app: XCUIApplication,
+                                 nineKey: Bool, line: UInt = #line) {
+    let input = app.textViews["trialInput"]
+    let deadline = Date().addingTimeInterval(4)
+    repeat {
+      if let value = input.value as? String, value.hasPrefix(prefix),
+         normalizedComposition(String(value.dropFirst(prefix.count)), nineKey: nineKey) == expected { return }
+      RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    } while Date() < deadline
+    XCTFail("组合串应为 \(expected)，宿主实际为 \(input.value as? String ?? "")", line: line)
+  }
+
+  private func checkLongChineseComposition(nineKey: Bool) {
+    let app = openKeyboard(layout: nineKey ? "九宫格拼音" : "26键全键盘拼音")
+    type(nineKey ? "64426" : "nihao", in: app, nineKey: nineKey)
+    let candidate = app.scrollViews["keyboardCandidateScroll"].buttons["你好"]
+    XCTAssertTrue(candidate.waitForExistence(timeout: 4))
+    candidate.tap()
+    assertInput("你好", in: app)
+    XCTAssertFalse(app.scrollViews["keyboardCandidateScroll"].exists)
+
+    let phrase = "nihaojintiantianqihenhao"
+    let input = nineKey ? normalizedComposition(phrase, nineKey: true) : phrase
+    var typed = ""
+    for character in input {
+      type(String(character), in: app, nineKey: nineKey)
+      typed.append(character)
+      assertComposition(typed, after: "你好", in: app, nineKey: nineKey)
+      XCTAssertFalse(app.buttons["QAQ"].exists)
+    }
+    let screenshot = XCTAttachment(screenshot: app.screenshot())
+    screenshot.name = nineKey ? "九键-完整长组合串" : "26键中文-完整长组合串"
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
+    while !typed.isEmpty {
+      app.buttons["⌫"].tap()
+      typed.removeLast()
+      assertComposition(typed, after: "你好", in: app, nineKey: nineKey)
+    }
+    assertInput("你好", in: app)
+    XCTAssertFalse(app.scrollViews["keyboardCandidateScroll"].exists, "删完组合串必须移除旧候选")
+    app.buttons["⌫"].tap()
+    assertInput("你", in: app)
+    type(nineKey ? "426" : "hao", in: app, nineKey: nineKey)
+    let hao = app.scrollViews["keyboardCandidateScroll"].buttons["好"]
+    XCTAssertTrue(hao.waitForExistence(timeout: 3))
+    hao.tap()
+    assertInput("你好", in: app)
+  }
+
+  func testNineKeyLongCompositionAndEveryBackspacePreserveCommittedText() {
+    checkLongChineseComposition(nineKey: true)
+  }
+
+  func testChineseFullKeyboardLongCompositionAndEveryBackspacePreserveCommittedText() {
+    checkLongChineseComposition(nineKey: false)
+  }
+
+  func testKaomojiCommitsCompositionOnceAndDoesNotResurrectIt() {
+    let app = openKeyboard()
+    type("64", in: app, nineKey: true)
+    let strip = app.scrollViews["keyboardCandidateScroll"]
+    XCTAssertTrue(strip.waitForExistence(timeout: 3))
+    let committed = strip.buttons.element(boundBy: 0).label
+    XCTAssertFalse(committed.isEmpty)
+    XCTAssertFalse(app.buttons["QAQ"].exists)
+    app.buttons["^_^"].tap()
+    XCTAssertTrue(app.buttons["QAQ"].waitForExistence(timeout: 3))
+    app.buttons["QAQ"].tap()
+    assertInput(committed + "QAQ", in: app)
+    XCTAssertFalse(app.buttons["QAQ"].exists, "选取后必须收起面板")
+    XCTAssertFalse(strip.exists, "颜文字插入后不能保留旧拼音候选")
+    type("64", in: app, nineKey: true)
+    app.buttons["重输"].tap()
+    assertInput(committed + "QAQ", in: app)
+    app.buttons["123"].tap()
+    app.buttons["7"].tap()
+    assertInput(committed + "QAQ7", in: app)
+    app.buttons["拼音"].tap()
+    XCTAssertFalse(strip.exists)
+    app.buttons["⌫"].tap()
+    assertInput(committed + "QAQ", in: app)
+  }
+
+  func testLongPressReturnCommitsCompositionBeforeNewline() {
+    let app = openKeyboard()
+    type("64426", in: app, nineKey: true)
+    let strip = app.scrollViews["keyboardCandidateScroll"]
+    XCTAssertTrue(strip.waitForExistence(timeout: 3))
+    let committed = strip.buttons.element(boundBy: 0).label
+    XCTAssertFalse(committed.isEmpty)
+    app.buttons["keyboardEnter"].press(forDuration: 0.8)
+    assertInput(committed + "\n", in: app)
+    XCTAssertFalse(strip.exists, "长按回车不能留下旧组合串")
+    type("64", in: app, nineKey: true)
+    XCTAssertTrue(strip.buttons["你"].waitForExistence(timeout: 3))
+    strip.buttons["你"].tap()
+    assertInput(committed + "\n你", in: app)
+  }
+
+  func testRemovingSpellingFilterKeepsVisibleFirstCandidateAndSpaceConsistent() {
+    let app = openKeyboard()
+    type("4664", in: app, nineKey: true)
+    XCTAssertTrue(app.buttons["gong"].waitForExistence(timeout: 3))
+    app.buttons["gong"].tap()
+    app.buttons["⌫"].tap()
+    let strip = app.scrollViews["keyboardCandidateScroll"]
+    XCTAssertTrue(strip.waitForExistence(timeout: 3))
+    let visibleFirst = strip.buttons.element(boundBy: 0)
+    XCTAssertTrue(visibleFirst.isHittable)
+    let expected = visibleFirst.label
+    XCTAssertFalse(expected.isEmpty)
+    app.buttons["keyboardSpace"].tap()
+    assertInput(expected, in: app)
+    XCTAssertFalse(strip.exists)
+  }
+
+  func testDeleteHoldStopsOnReleaseAndNextKeyIsNotDeleted() {
+    let app = openKeyboard(layout: "26键全键盘拼音")
+    app.buttons["keyboardLanguageSwitch"].tap()
+    let word = String(repeating: "wm", count: 18)
+    type(word, in: app, nineKey: false)
+    assertInput(word, in: app)
+    app.buttons["⌫"].press(forDuration: 0.95)
+    let remaining = app.textViews["trialInput"].value as? String ?? ""
+    XCTAssertGreaterThan(remaining.count, 0, "必须保留足够文字，才能检测释放后是否仍在删除")
+    XCTAssertLessThan(remaining.count, word.count - 1, "长按应连续删除多个字符")
+    XCTAssertTrue(word.hasPrefix(remaining))
+    let keepsDeleting = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", remaining),
+                                                 object: app.textViews["trialInput"])
+    keepsDeleting.isInverted = true
+    XCTAssertEqual(XCTWaiter.wait(for: [keepsDeleting], timeout: 0.6), .completed,
+                   "释放删除键后应立即停止")
+    type("q", in: app, nineKey: false)
+    assertInput(remaining + "q", in: app)
+    app.buttons["keyboardSpace"].tap()
+    assertInput(remaining + "q ", in: app)
+  }
+
+  func testMixedCandidatesAndExplicitKaomoji() {
+    let app = openKeyboard()
+    let kaomoji = app.buttons["QAQ"]
+    XCTAssertFalse(kaomoji.exists)
+    app.buttons["^_^"].tap()
+    XCTAssertTrue(kaomoji.waitForExistence(timeout: 3))
+    var committed = ""
+    for (digits, word) in [("65", "OK"), ("937", "yes")] {
+      for digit in digits { app.buttons["t9Key.\(digit)"].tap() }
+      let candidate = app.scrollViews["keyboardCandidateScroll"].buttons[word]
+      XCTAssertTrue(candidate.waitForExistence(timeout: 3), app.debugDescription)
+      XCTAssertFalse(kaomoji.exists, "继续打字必须收起颜文字")
+      XCTAssertTrue(candidate.isHittable)
+      candidate.tap()
+      committed += word
+      assertInput(committed, in: app)
+    }
+    app.buttons["t9Key.6"].tap()
+    app.buttons["t9Key.4"].tap()
+    app.buttons["重输"].tap()
+    assertInput(committed, in: app)
+    XCTAssertFalse(app.scrollViews["keyboardCandidateScroll"].exists)
+    app.buttons["⌫"].tap()
+    assertInput(String(committed.dropLast()), in: app)
+  }
+
+  func testRepeatedTypingHasNoFooterGapAndKeepsGridAnchored() {
+    let app = openKeyboard()
     let content = app.otherElements["keyboardContent"]
     let keys = app.otherElements["keyboardTypingKeys"]
     XCTAssertTrue(content.exists && keys.exists, app.debugDescription)
@@ -29,12 +240,19 @@ final class KeyboardTypingUITests: XCTestCase {
       if count == 1 {
         let beforeSwipe = app.textViews["trialInput"].value as? String
         let candidates = app.scrollViews["keyboardCandidateScroll"]
+        XCTAssertFalse(app.buttons["QAQ"].exists, "普通拼音输入不应展开颜文字")
+        XCTAssertTrue(app.buttons["ni"].exists, "缺少可选拼音")
+        XCTAssertLessThanOrEqual(app.buttons["重输"].frame.maxY, candidates.frame.minY,
+                                 "可选拼音应在最终候选上方")
+        XCTAssertLessThanOrEqual(candidates.frame.maxY, keys.frame.minY)
         candidates.swipeLeft(); candidates.swipeRight()
         XCTAssertEqual(app.textViews["trialInput"].value as? String, beforeSwipe, "滑动候选不得提前提交")
         // Start a fresh composition before the commit check. Candidate scroll
         // deceleration differs on simulator/device; cancellation is verified
         // above without depending on the exact final horizontal offset.
         for _ in 0..<5 { app.buttons["⌫"].tap() }
+        XCTAssertFalse(candidates.exists)
+        XCTAssertEqual(app.textViews["trialInput"].value as? String ?? "", "", "删完拼音不能留下残字")
         for name in ["t9Key.6", "t9Key.4", "t9Key.4", "t9Key.2", "t9Key.6"] { app.buttons[name].tap() }
         XCTAssertTrue(nihao.waitForExistence(timeout: 3))
       }
@@ -55,16 +273,35 @@ final class KeyboardTypingUITests: XCTestCase {
     XCTAssertNotNil(language)
     language?.tap()
     for letter in ["h", "e", "l", "l", "o"] {
-      app.buttons.matching(NSPredicate(format: "label ==[c] %@", letter)).firstMatch.tap()
+      keys.buttons.matching(NSPredicate(format: "label ==[c] %@", letter)).firstMatch.tap()
     }
     let delete = app.buttons.matching(NSPredicate(format: "label == %@", "⌫")).firstMatch
     delete.tap()
-    app.buttons.matching(NSPredicate(format: "label ==[c] %@", "o")).firstMatch.tap()
+    assertInput(String(repeating: "你好", count: rounds) + "hell", in: app)
+    keys.buttons.matching(NSPredicate(format: "label ==[c] %@", "o")).firstMatch.tap()
     app.buttons["keyboardSpace"].tap()
     let english = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "value == %@", String(repeating: "你好", count: rounds) + "hello "),
       object: app.textViews["trialInput"])
     XCTAssertEqual(XCTWaiter.wait(for: [english], timeout: 5), .completed, app.debugDescription)
+    // Keep a single long preedit wider than the candidate viewport, then undo
+    // one key. The host and the scrollable candidate must contain the same word.
+    let longWord = String(repeating: "wm", count: 18)
+    let prefix = String(repeating: "你好", count: rounds) + "hello "
+    for letter in longWord {
+      keys.buttons.matching(NSPredicate(format: "label ==[c] %@", String(letter))).firstMatch.tap()
+    }
+    assertInput(prefix + longWord, in: app)
+    let strip = app.scrollViews["keyboardCandidateScroll"]
+    let word = strip.buttons[longWord]
+    XCTAssertTrue(word.waitForExistence(timeout: 3))
+    XCTAssertGreaterThan(word.frame.width, strip.frame.width, "长候选应可横滑查看全文")
+    let initialX = word.frame.minX
+    strip.swipeLeft()
+    XCTAssertLessThan(word.frame.minX, initialX)
+    assertInput(prefix + longWord, in: app)
+    delete.tap()
+    assertInput(prefix + String(longWord.dropLast()), in: app)
     app.buttons["keyboardLanguageSwitch"].tap()
     XCTAssertTrue(app.buttons["t9Key.6"].exists)
     let screenshot = XCTAttachment(screenshot: app.screenshot())

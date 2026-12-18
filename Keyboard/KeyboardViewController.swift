@@ -540,8 +540,8 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       if spelling && top != "candidates" { spellingBar() }
       if editingLocalText { draftPanel() }
     } else {
-      if composing { updateCandidateStrip() }
       if spelling { updateSpellingStrip() }
+      if composing { updateCandidateStrip() }
       if editingLocalText { updateDraftEditor() }
     }
     if editingLocalText && composing { renderingHeight += compact ? 34 : 49 }
@@ -1001,6 +1001,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     b.accessibilityIdentifier = "keyboardEnter"
     b.holdAction = { [weak self] in
+      self?.flush()
       self?.insert("\n")
       self?.render()
     }
@@ -1040,6 +1041,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       strip.heightAnchor.constraint(equalToConstant: stripHeight).isActive = true
       strip.update(KeyboardPalette.kaomoji, make: { value in
         key(value, special: true) { [weak self] in
+          self?.flush()
           self?.insert(value)
           self?.kaomoji = false
           self?.render()

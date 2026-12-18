@@ -53,6 +53,8 @@ final class KeyboardExtensionTests: XCTestCase {
     app.activate()
     let input = app.textViews["trialInput"]
     app.buttons["试用键盘"].tap()
+    let welcome = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
+    if welcome.waitForExistence(timeout: 2) { welcome.tap() }
     let visible = NSPredicate(format: "exists == true AND hittable == true")
     if XCTWaiter.wait(
       for: [XCTNSPredicateExpectation(predicate: visible, object: app.buttons["帮你回"])], timeout: 3)
@@ -79,7 +81,9 @@ final class KeyboardExtensionTests: XCTestCase {
     XCTAssertTrue(input.waitForExistence(timeout: 3))
     XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "你"), object: input)], timeout: 5), .completed, app.debugDescription)
     capture("系统键盘-九键中文上屏", app)
-    app.buttons.matching(identifier: "ABC").element(boundBy: 1).tap()
+    let language = try XCTUnwrap(app.buttons.matching(NSPredicate(format: "label == 'ABC'"))
+      .allElementsBoundByIndex.min { $0.frame.minX < $1.frame.minX })
+    language.tap()
     for letter in ["h", "e", "l", "l"] { app.buttons[letter].tap() }
     XCTAssertTrue(app.buttons["hello"].waitForExistence(timeout: 3))
     assertCandidateTextIsReadable(app.buttons["hello"])
