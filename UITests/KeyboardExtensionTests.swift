@@ -14,6 +14,13 @@ final class KeyboardExtensionTests: XCTestCase {
     KeyboardTestSettings.grantAccess(permission, in: settings)
     app.activate()
     let input = app.textViews["trialInput"]
+    func checkHost(_ expected: String, line: UInt = #line) {
+      let value = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: input)
+      let result = XCTWaiter.wait(for: [value], timeout: 4)
+      if result != .completed { capture("上屏不符-第\(line)行", app) }
+      XCTAssertEqual(result, .completed,
+        "预期「\(expected)」，实际「\(input.value as? String ?? "")」", line: line)
+    }
     app.buttons["试用键盘"].tap()
     let welcome = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
     if welcome.waitForExistence(timeout: 2) { welcome.tap() }
@@ -50,11 +57,11 @@ final class KeyboardExtensionTests: XCTestCase {
     XCTAssertTrue(app.buttons["hello"].waitForExistence(timeout: 3))
     assertCandidateTextIsReadable(app.buttons["hello"])
     app.buttons["hello"].tap()
-    XCTAssertTrue((input.value as? String ?? "").hasSuffix("hello"))
+    checkHost("你hello")
     capture("系统键盘-英文补全", app)
     for letter in ["h", "i"] { app.buttons[letter].tap() }
     app.buttons["空格"].tap()
-    XCTAssertTrue((input.value as? String ?? "").hasSuffix("hi "), "英文组合按空格必须补一个空格")
+    checkHost("你hellohi ")
     if !app.buttons["帮你回"].isHittable && app.buttons["×"].exists { app.buttons["×"].tap() }
     app.buttons["帮你回"].tap()
     XCTAssertTrue(app.buttons["+  粘贴TA的话"].exists)
@@ -96,9 +103,9 @@ final class KeyboardExtensionTests: XCTestCase {
     XCTAssertTrue(app.buttons["😁"].exists)
     let beforeEmoji = input.value as? String ?? ""
     app.buttons["😁"].tap()
-    XCTAssertEqual(input.value as? String, beforeEmoji + "😁")
+    checkHost(beforeEmoji + "😁")
     app.buttons["⌫"].tap()
-    XCTAssertEqual(input.value as? String, beforeEmoji)
+    checkHost(beforeEmoji)
     capture("系统键盘-常用表情第二页", app)
     app.buttons["返回"].tap()
     XCUIDevice.shared.orientation = .landscapeLeft
