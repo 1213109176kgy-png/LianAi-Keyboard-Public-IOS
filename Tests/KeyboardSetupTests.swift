@@ -4,85 +4,161 @@ import LianAiCore
 
 @MainActor
 final class KeyboardSetupTests: XCTestCase {
-  func testCompletionRequiresCurrentKeyboardReceiptAndPersistsAcrossLaunches() async throws {
+  private func withFixture(_ test: (UserDefaults, KeyboardSetupMailbox) throws -> Void) throws {
     let suite = "keyboard.setup.tests." + UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let mailbox = KeyboardSetupMailbox(directory: directory)
-    defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
-    let setup = KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox)
-    setup.prepare()
-    XCTAssertFalse(setup.isComplete)
-    // Opening Settings or returning without enabling does not complete anything.
-    setup.willOpenSettings()
-    XCTAssertTrue(setup.didReturnFromSettings())
-    XCTAssertFalse(setup.didReturnFromSettings())
-    XCTAssertFalse(setup.isComplete)
-    try mailbox.confirmFromKeyboard(hasFullAccess: false)
-    setup.checkCompletion()
-    XCTAssertFalse(setup.isComplete)
-    // A receipt from before a subsequent Settings visit is stale.
-    try mailbox.confirmFromKeyboard(hasFullAccess: true)
-    setup.willOpenSettings()
-    setup.checkCompletion()
-    XCTAssertFalse(setup.isComplete)
-    try mailbox.confirmFromKeyboard(hasFullAccess: true)
-    setup.checkCompletion()
-    XCTAssertTrue(setup.isComplete)
-    let relaunched = KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox)
-    XCTAssertTrue(relaunched.isComplete)
-    // A new installation must not inherit that receipt from a shared container.
-    defaults.removePersistentDomain(forName: suite)
-    let reinstalled = KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox)
-    reinstalled.prepare()
-    XCTAssertFalse(reinstalled.isComplete)
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: directory)
+    }
+    try test(defaults, KeyboardSetupMailbox(directory: directory))
   }
-  func testMissingSharedContainerCannotFalselyCompleteSetup() async throws {
-    let suite = "keyboard.setup.tests." + UUID().uuidString
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let setup = KeyboardSetupCoordinator(defaults: defaults, mailbox: nil)
-    setup.prepare()
-    XCTAssertFalse(setup.isComplete)
-    XCTAssertFalse(setup.error.isEmpty)
-  }
-  func testSettingsRoundTripSurvivesProcessRestartWithoutLosingChallenge() async throws {
-    let suite = "keyboard.setup.tests." + UUID().uuidString
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let mailbox = KeyboardSetupMailbox(directory: directory)
-    defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
-    let original = KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox)
-    original.prepare(); original.willOpenSettings()
-    let resumed = KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox)
-    resumed.prepare()
-    XCTAssertTrue(resumed.didReturnFromSettings())
-    XCTAssertFalse(resumed.isComplete)
-    try mailbox.confirmFromKeyboard(hasFullAccess: true)
-    resumed.checkCompletion()
-    XCTAssertTrue(resumed.isComplete)
-    XCTAssertFalse(KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox).waitingForSettings)
-  }
-  func testAdditionDoesNotGrantAccessAndPreviousProofCannotAdvanceNewStep() async throws {
-    let suite = "keyboard.setup.tests." + UUID().uuidString
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let setup = KeyboardSetupCoordinator(defaults: defaults, mailbox: nil)
-    let addition = setup.beginVerification(additionOnly: true, savesCompletion: false)
-    setup.acceptInputProof(KeyboardSetupInputProof.response(addition, fullAccess: false), request: addition)
-    XCTAssertTrue(setup.isComplete)
-    XCTAssertFalse(setup.hasCompletedBefore)
-    XCTAssertFalse(setup.verifiedFullAccess)
 
-    let access = setup.beginVerification(additionOnly: false, savesCompletion: false)
-    setup.acceptInputProof(KeyboardSetupInputProof.response(addition, fullAccess: true), request: addition)
-    XCTAssertFalse(setup.isComplete)
-    setup.acceptInputProof(KeyboardSetupInputProof.response(access, fullAccess: false), request: access)
-    XCTAssertTrue(setup.fullAccessIsMissing)
-    XCTAssertFalse(setup.isComplete)
-    let alreadyAllowed = setup.beginVerification(additionOnly: true, savesCompletion: false)
-    setup.acceptInputProof(KeyboardSetupInputProof.response(alreadyAllowed, fullAccess: true), request: alreadyAllowed)
-    XCTAssertTrue(setup.verifiedFullAccess)
-    XCTAssertFalse(setup.hasCompletedBefore)
+  func testAdditionRecognizesOnlyOurLanguageTagOrExactExtensionIdentifier() async throws {
+    let id = try XCTUnwrap(Bundle.main.bundleIdentifier) + ".Keyboard"
+    for tag in ["zh-Hans-x-lianai", "zh_Hans_x_LianAi"] {
+      XCTAssertTrue(KeyboardSetupCoordinator.matchesKeyboard(language: tag, modeDescription: ""))
+    }
+    for tag in ["zh-Hans", "zh-Hans-CN", "zh-Hant", "zh-Hans-x-lianai2", "zh-Hans-x-other"] {
+      XCTAssertFalse(KeyboardSetupCoordinator.matchesKeyboard(language: tag, modeDescription: "com.other.Keyboard"))
+    }
+    // iOS can keep an older installation's zh-Hans tag after an app update.
+    XCTAssertTrue(KeyboardSetupCoordinator.matchesKeyboard(
+      language: "zh-Hans", modeDescription: "<Mode; identifier = \(id); language = zh-Hans>"))
+    for other in ["other." + id, id + "2", id + ".other", id + "-other", id + "_other"] {
+      XCTAssertFalse(KeyboardSetupCoordinator.matchesKeyboard(language: nil, modeDescription: other))
+    }
+  }
+
+  func testSettingsReturnAndStaleReceiptsCannotCompleteSetup() async throws {
+    try withFixture { defaults, mailbox in
+      let setup = KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox)
+      setup.willOpenSettings()
+      setup.beginVerification(.keyboardSwitch)
+      XCTAssertTrue(setup.request.isEmpty)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: mailbox.directory.path))
+      XCTAssertTrue(setup.didReturnFromSettings())
+      XCTAssertFalse(setup.didReturnFromSettings())
+      XCTAssertNil(setup.result)
+      XCTAssertFalse(setup.isComplete)
+
+      setup.beginVerification(.keyboardSwitch)
+      let oldRequest = setup.request
+      try mailbox.confirmFromKeyboard(hasFullAccess: true)
+      setup.willOpenSettings()
+      XCTAssertTrue(setup.didReturnFromSettings())
+      setup.checkCompletion()
+      XCTAssertTrue(setup.request.isEmpty)
+      XCTAssertNil(setup.result)
+      XCTAssertFalse(setup.hasCompletedBefore)
+
+      setup.beginVerification(.fullAccess)
+      XCTAssertNotEqual(setup.request, oldRequest)
+      setup.checkCompletion()
+      setup.acceptInputProof(KeyboardSetupInputProof.response(oldRequest, fullAccess: true), request: oldRequest)
+      XCTAssertNil(setup.result)
+      XCTAssertFalse(setup.isComplete)
+    }
+  }
+
+  func testSettingsRoundTripSurvivesRestartWithoutResumingOldVerification() async throws {
+    try withFixture { defaults, mailbox in
+      let original = KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox)
+      original.beginVerification(.keyboardSwitch)
+      original.willOpenSettings()
+      try mailbox.confirmFromKeyboard(hasFullAccess: true)
+      let resumed = KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox)
+      XCTAssertTrue(resumed.waitingForSettings)
+      XCTAssertTrue(resumed.didReturnFromSettings())
+      XCTAssertFalse(KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox).waitingForSettings)
+      resumed.checkCompletion()
+      XCTAssertNil(resumed.result)
+      XCTAssertFalse(resumed.isComplete)
+      resumed.beginVerification(.keyboardSwitch)
+      resumed.checkCompletion()
+      XCTAssertFalse(resumed.isComplete)
+      try mailbox.confirmFromKeyboard(hasFullAccess: true)
+      resumed.checkCompletion()
+      XCTAssertTrue(resumed.isComplete)
+    }
+  }
+
+  func testOnlyFreshSwitchReceiptPersistsCompletion() async throws {
+    try withFixture { defaults, mailbox in
+      let setup = KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox)
+      setup.beginVerification(.fullAccess)
+      try mailbox.confirmFromKeyboard(hasFullAccess: false)
+      setup.checkCompletion()
+      XCTAssertNil(setup.result)
+      try mailbox.confirmFromKeyboard(hasFullAccess: true)
+      setup.checkCompletion()
+      XCTAssertEqual(setup.result, .accessGranted)
+      XCTAssertFalse(setup.isComplete)
+      XCTAssertFalse(setup.hasCompletedBefore)
+
+      setup.beginVerification(.keyboardSwitch)
+      setup.checkCompletion()
+      XCTAssertNil(setup.result)
+      XCTAssertFalse(setup.isComplete)
+      try mailbox.confirmFromKeyboard(hasFullAccess: true)
+      setup.checkCompletion()
+      XCTAssertEqual(setup.result, .switched)
+      XCTAssertTrue(setup.isComplete)
+      let relaunched = KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox)
+      XCTAssertTrue(relaunched.isComplete)
+      relaunched.restartVerificationIfCompleted()
+      relaunched.checkCompletion()
+      XCTAssertFalse(relaunched.isComplete)
+      XCTAssertTrue(relaunched.hasCompletedBefore)
+
+      // A new installation must not inherit the old shared-container receipt.
+      try withFixture { cleanDefaults, _ in
+        let reinstalled = KeyboardSetupCoordinator(defaults: cleanDefaults, mailbox: mailbox)
+        reinstalled.beginVerification(.keyboardSwitch)
+        reinstalled.checkCompletion()
+        XCTAssertFalse(reinstalled.isComplete)
+      }
+    }
+  }
+
+  func testMissingSharedContainerRequiresMatchingInputProofForEachCheck() async throws {
+    try withFixture { defaults, _ in
+      let setup = KeyboardSetupCoordinator(defaults: defaults, mailbox: nil)
+      setup.beginVerification(.fullAccess)
+      let denied = setup.request
+      XCTAssertTrue(KeyboardSetupInputProof.isRequest(denied))
+      setup.checkCompletion()
+      XCTAssertNil(setup.result)
+      XCTAssertFalse(setup.isComplete)
+      setup.acceptInputProof(KeyboardSetupInputProof.response(denied, fullAccess: false), request: denied)
+      XCTAssertEqual(setup.result, .accessDenied)
+      XCTAssertFalse(setup.hasCompletedBefore)
+
+      setup.beginVerification(.fullAccess)
+      let allowed = setup.request
+      setup.acceptInputProof(KeyboardSetupInputProof.response(denied, fullAccess: true), request: allowed)
+      XCTAssertNil(setup.result)
+      setup.acceptInputProof(KeyboardSetupInputProof.response(allowed, fullAccess: true), request: allowed)
+      XCTAssertEqual(setup.result, .accessGranted)
+      XCTAssertFalse(setup.hasCompletedBefore)
+      XCTAssertFalse(setup.isComplete)
+
+      setup.beginVerification(.keyboardSwitch)
+      let revoked = setup.request
+      setup.acceptInputProof(KeyboardSetupInputProof.response(allowed, fullAccess: true), request: allowed)
+      XCTAssertNil(setup.result)
+      setup.acceptInputProof(KeyboardSetupInputProof.response(revoked, fullAccess: false), request: revoked)
+      XCTAssertEqual(setup.result, .accessDenied)
+      XCTAssertFalse(setup.isComplete)
+      XCTAssertFalse(setup.hasCompletedBefore)
+
+      setup.beginVerification(.keyboardSwitch)
+      let current = setup.request
+      setup.acceptInputProof(KeyboardSetupInputProof.response(current, fullAccess: true), request: current)
+      XCTAssertEqual(setup.result, .switched)
+      XCTAssertTrue(setup.hasCompletedBefore)
+      XCTAssertTrue(setup.isComplete)
+    }
   }
 }

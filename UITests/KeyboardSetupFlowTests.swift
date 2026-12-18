@@ -71,10 +71,29 @@ final class KeyboardSetupFlowTests: XCTestCase {
       XCTFail("找不到输入法切换键：" + app.debugDescription)
       return
     }
+    if destination.exists { return }
     next.press(forDuration: 1)
     let choice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "恋爱键盘")).firstMatch
     XCTAssertTrue(choice.waitForExistence(timeout: 3), app.debugDescription)
     choice.tap()
+  }
+  private func verifyButton(_ app: XCUIApplication, on step: String) -> XCUIElement {
+    let status = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+      "keyboardSetupStatus", step)).firstMatch
+    XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+    let verify = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+      "keyboardSetupActivate", "验证")).firstMatch
+    XCTAssertTrue(verify.waitForExistence(timeout: 5), app.debugDescription)
+    XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 0.5), "还没到切换键盘这一步")
+    return verify
+  }
+  private func assertIssue(_ message: String, above button: XCUIElement, in app: XCUIApplication) {
+    let error = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+      "keyboardSetupIssue", message)).firstMatch
+    XCTAssertTrue(error.waitForExistence(timeout: 12), app.debugDescription)
+    XCTAssertTrue(button.waitForExistence(timeout: 5), app.debugDescription)
+    XCTAssertLessThanOrEqual(error.frame.maxY, button.frame.minY)
+    XCTAssertTrue(button.isHittable)
   }
   func testAddKeyboardEntryOpensSettingsAndRemainsAvailableAfterReturn() {
     let app = XCUIApplication()
@@ -86,9 +105,8 @@ final class KeyboardSetupFlowTests: XCTestCase {
     add.tap()
     XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
     app.activate()
-    XCTAssertTrue(add.waitForExistence(timeout: 5))
-    XCTAssertEqual(add.label, "去添加恋爱键盘")
-    XCTAssertTrue(app.buttons["keyboardSetupActivate"].exists)
+    _ = verifyButton(app, on: "添加恋爱键盘")
+    XCTAssertTrue(add.exists)
     app.buttons["keyboardSetupClose"].tap()
 
     let homeAdd = app.buttons["homeAddKeyboard"]
@@ -96,8 +114,8 @@ final class KeyboardSetupFlowTests: XCTestCase {
     homeAdd.tap()
     XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
     app.activate()
-    XCTAssertTrue(add.waitForExistence(timeout: 5))
-    XCTAssertEqual(app.staticTexts["keyboardSetupStatus"].label, "添加恋爱键盘")
+    _ = verifyButton(app, on: "添加恋爱键盘")
+    XCTAssertTrue(add.exists)
   }
 
   /// Run on an isolated, freshly installed simulator. No test flags or fake permissions.
@@ -113,46 +131,50 @@ final class KeyboardSetupFlowTests: XCTestCase {
     let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
     XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
     app.activate()
-    XCTAssertTrue(app.staticTexts["keyboardSetupStatus"].waitForExistence(timeout: 5))
+    let verifyAddition = verifyButton(app, on: "添加恋爱键盘")
+    verifyAddition.tap()
+    assertIssue("还没检测到「恋爱键盘」。请在系统设置中添加后再验证。", above: verifyAddition, in: app)
     XCTAssertEqual(app.staticTexts["keyboardSetupStatus"].label, "添加恋爱键盘")
+    XCTAssertFalse(app.keyboards.firstMatch.exists)
     XCTAssertFalse(app.staticTexts["keyboardSetupComplete"].exists)
     capture("返回未启用-保持未完成", app)
-    app.buttons["keyboardSetupClose"].tap()
-    app.terminate(); app.launch()
-    XCTAssertTrue(app.buttons["keyboardSetupSettings"].waitForExistence(timeout: 12))
     app.buttons["keyboardSetupSettings"].tap()
     XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
     let access = accessSwitch(settings)
     XCTAssertEqual(access.value as? String, "0", "全新模拟器应尚未授予完全访问")
     app.activate()
-    let accessStep = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
-      "keyboardSetupStatus", "允许完全访问")).firstMatch
-    app.buttons["keyboardSetupActivate"].tap()
-    XCTAssertTrue(accessStep.waitForExistence(timeout: 10), app.debugDescription)
-    app.buttons["keyboardSetupSettings"].tap()
-    XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
-    _ = accessSwitch(settings)
-    app.activate()
-    app.buttons["keyboardSetupActivate"].tap()
-    app.buttons["keyboardSetupActivate"].tap()
-    let denied = app.staticTexts["已切换到恋爱键盘，但「允许完全访问」还未开启。"]
-    chooseKeyboard(app, until: denied)
-    XCTAssertTrue(denied.waitForExistence(timeout: 10), app.debugDescription)
+    verifyButton(app, on: "添加恋爱键盘").tap()
+    let verifyAccess = verifyButton(app, on: "允许完全访问")
+    XCTAssertEqual(app.buttons["keyboardSetupSettings"].label, "前往系统设置")
+    capture("已添加-无需切换键盘", app)
+    verifyAccess.tap()
+    let welcome = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
+    if welcome.waitForExistence(timeout: 2) { welcome.tap() }
+    assertIssue("「允许完全访问」还未开启。请在系统设置中打开后再验证。", above: verifyAccess, in: app)
     XCTAssertEqual(app.staticTexts["keyboardSetupStatus"].label, "允许完全访问")
     app.buttons["keyboardSetupSettings"].tap()
     XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
     let permission = accessSwitch(settings)
     let inner = permission.descendants(matching: .switch).firstMatch
     if inner.exists { inner.tap() } else { permission.tap() }
-    let allow = settings.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["允许", "Allow"])).firstMatch
-    if allow.waitForExistence(timeout: 3) { allow.tap() }
-    XCTAssertEqual(permission.value as? String, "1")
+    let confirm = NSPredicate(format: "label IN %@", ["允许", "Allow", "允许完全访问", "Allow Full Access"])
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    for host in [settings, springboard] {
+      let allow = host.buttons.matching(confirm).firstMatch
+      if allow.waitForExistence(timeout: 3), allow.isHittable {
+        allow.tap()
+        break
+      }
+    }
+    let granted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: permission)
+    XCTAssertEqual(XCTWaiter.wait(for: [granted], timeout: 5), .completed, settings.debugDescription)
     // Relaunch also verifies recovery if the containing app was terminated while
     // Settings changed the keyboard's access. Do not depend on a suspended process.
     app.launch()
-    app.buttons["keyboardSetupActivate"].tap()
-    let switchStep = app.staticTexts["切换到恋爱键盘"]
-    XCTAssertTrue(switchStep.waitForExistence(timeout: 10))
+    verifyButton(app, on: "允许完全访问").tap()
+    let switchStep = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+      "keyboardSetupStatus", "切换到恋爱键盘")).firstMatch
+    XCTAssertTrue(switchStep.waitForExistence(timeout: 10), app.debugDescription)
     app.buttons["keyboardSetupActivate"].tap()
     chooseKeyboard(app, until: app.buttons["keyboardSetupContinueToAI"])
     XCTAssertTrue(app.buttons["keyboardSetupContinueToAI"].waitForExistence(timeout: 10))

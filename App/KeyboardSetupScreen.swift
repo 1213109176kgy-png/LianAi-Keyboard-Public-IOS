@@ -7,8 +7,7 @@ struct KeyboardSetupScreen: View {
   @EnvironmentObject private var store: SharedStore
   @Environment(\.scenePhase) private var phase
   @ObservedObject var setup: KeyboardSetupCoordinator
-  @State private var text = ""
-  @State private var verificationRequest = ""
+  @State private var permissionMode: UITextInputMode?
   @State private var showAISetup = false
   @State private var checkingAI = false
   @State private var officialAIReady = false
@@ -17,11 +16,10 @@ struct KeyboardSetupScreen: View {
   @State private var aiFailureReason = ""
   private var aiReady: Bool { customAIReady || officialAIReady }
   @State private var issue = ""
-  private var visibleStep: Int { setup.isComplete && (step == 3 || recheckingExistingSetup) ? (aiReady || showAISetup ? 4 : 3) : step }
+  private var visibleStep: Int { setup.isComplete ? (aiReady || showAISetup ? 4 : 3) : step }
   @AppStorage("keyboard.setup.guideStep") private var step = 1
   @State private var recheckingExistingSetup = false
   @State private var readyToVerify = false
-  @FocusState private var focused: Bool
 
   var body: some View {
     NavigationStack {
@@ -40,22 +38,22 @@ struct KeyboardSetupScreen: View {
                 .frame(maxWidth: .infinity)
             }
           }.accessibilityHidden(true)
-          if setup.isComplete && (step == 3 || recheckingExistingSetup) && aiReady {
+          if setup.isComplete && aiReady {
             Text("恭喜，恋爱键盘可以正常使用了").font(.system(size: 21, weight: .bold))
               .accessibilityIdentifier("keyboardSetupComplete")
             description("已验证键盘和完全访问，AI 功能也已配置。")
             LAButton(title: "关闭", action: dismiss)
               .accessibilityIdentifier("keyboardSetupFinish")
-          } else if setup.isComplete && (step == 3 || recheckingExistingSetup) && checkingAI {
+          } else if setup.isComplete && checkingAI {
             ProgressView("正在检查 AI 配置…")
-          } else if setup.isComplete && (step == 3 || recheckingExistingSetup) && !showAISetup {
+          } else if setup.isComplete && !showAISetup {
             Text("恋爱键盘验证成功").font(.system(size: 21, weight: .bold))
               .accessibilityIdentifier("keyboardSetupVerified")
             description("已切换到恋爱键盘，并确认「允许完全访问」已开启。")
             LAButton(title: "继续设置 AI") { showAISetup = true }
               .accessibilityIdentifier("keyboardSetupContinueToAI")
             backLink("关闭", action: dismiss)
-          } else if setup.isComplete && (step == 3 || recheckingExistingSetup) {
+          } else if setup.isComplete {
             Text("启用 AI 功能").font(.system(size: 21, weight: .bold))
               .accessibilityIdentifier("keyboardSetupComplete")
             verificationDescription(aiCheckFailed ? aiFailureReason : "恋爱键盘已启用。使用「帮你回」或「超会说」，可订阅会员套餐，也可以配置自己的大模型。")
@@ -75,64 +73,31 @@ struct KeyboardSetupScreen: View {
               .font(.system(size: 21, weight: .bold))
               .accessibilityIdentifier("keyboardSetupStatus")
             if step == 1 {
-              description("点下方按钮打开系统设置，进入「键盘」，打开「恋爱键盘」开关。")
-              description("如果没有「键盘」选项，请到「设置 → 通用 → 键盘 → 键盘 → 添加新键盘」，选择「恋爱键盘」。")
-              if !issue.isEmpty { verificationDescription(issue) }
               if readyToVerify {
-                LAButton(title: "已添加，去验证") { advanceSettingsStep(to: 2) }
+                verificationDescription("点「验证」检查是否已添加恋爱键盘。")
+                LAButton(title: "验证", action: verifyAddition)
                   .accessibilityIdentifier("keyboardSetupActivate")
                 backLink("重新打开系统设置", action: openSettings)
+                  .accessibilityIdentifier("keyboardSetupSettings")
               } else {
+                description("打开系统设置，进入「键盘」，打开「恋爱键盘」开关。")
+                description("如果没有「键盘」选项，请到「设置 → 通用 → 键盘 → 键盘 → 添加新键盘」，选择「恋爱键盘」。")
                 LAButton(title: "去添加恋爱键盘", action: openSettings)
                   .accessibilityIdentifier("keyboardSetupSettings")
-                backLink("已添加，去验证") { advanceSettingsStep(to: 2) }
-                  .accessibilityIdentifier("keyboardSetupActivate")
               }
             } else if step == 2 {
-              verificationDescription("为恋爱键盘打开「允许完全访问」，回到此页后进入下一步验证。")
-              if readyToVerify {
-                LAButton(title: "已开启，去验证") { advanceSettingsStep(to: 3) }
-                  .accessibilityIdentifier("keyboardSetupActivate")
-                backLink("返回系统设置", action: openSettings)
-                  .accessibilityIdentifier("keyboardSetupSettings")
-              } else {
-                LAButton(title: "去开启完全访问", action: openSettings)
-                  .accessibilityIdentifier("keyboardSetupSettings")
-                backLink("已开启，去验证") { advanceSettingsStep(to: 3) }
-                  .accessibilityIdentifier("keyboardSetupActivate")
-              }
-              backLink("上一步") { advanceSettingsStep(to: 1) }
+              verificationDescription("如果已开启「允许完全访问」，直接点「验证」。还没开启的话，请先到系统设置中打开。")
+              LAButton(title: "验证", action: verifyAccess)
+                .accessibilityIdentifier("keyboardSetupActivate")
+              backLink("前往系统设置", action: openSettings)
+                .accessibilityIdentifier("keyboardSetupSettings")
+              backLink("上一步") { goToStep(1) }
             } else {
-              verificationDescription("长按地球键选择「恋爱键盘」，切换后会自动验证。")
-              verificationField
-              if setup.fullAccessIsMissing {
-                LAButton(title: "前往设置开启权限", action: openSettings)
-                  .accessibilityIdentifier("keyboardSetupSettings")
-              } else {
-                LAButton(title: issue.isEmpty ? (step == 2 ? "验证权限" : "验证键盘切换") : "重新验证", action: beginVerification)
-                  .accessibilityIdentifier("keyboardSetupActivate")
-                if !issue.isEmpty && step < 3 {
-                  backLink("返回系统设置", action: openSettings)
-                    .accessibilityIdentifier("keyboardSetupSettings")
-                }
-              }
-              if step > 1 && !setup.fullAccessIsMissing {
-                backLink("返回检查完全访问") {
-                  focused = false
-                  verificationRequest = ""
-                  issue = ""
-                  readyToVerify = false
-                  step = 2
-                }
-              }
-              if step > 1 { backLink("找不到恋爱键盘？返回添加") {
-                focused = false
-                verificationRequest = ""
-                issue = ""
-                readyToVerify = false
-                step = 1
-                recheckingExistingSetup = false
-              } }
+              verificationDescription("点「验证键盘切换」，长按地球键选择「恋爱键盘」。已经选中的话会自动通过。")
+              LAButton(title: issue.isEmpty ? "验证键盘切换" : "重新验证", action: verifySwitch)
+                .accessibilityIdentifier("keyboardSetupActivate")
+              backLink("返回检查完全访问") { goToStep(2) }
+              backLink("找不到恋爱键盘？返回添加") { goToStep(1) }
             }
           }
         }.padding(20).frame(maxWidth: 560).frame(maxWidth: .infinity)
@@ -145,94 +110,105 @@ struct KeyboardSetupScreen: View {
             }
           }
         }
-    }.task(id: verificationRequest) {
-      guard !verificationRequest.isEmpty else { return }
-      do { try await Task.sleep(for: .seconds(8)) } catch { return }
-      guard !setup.isComplete, phase == .active, readyToVerify, issue.isEmpty else { return }
-      report("还没收到验证结果。请长按地球键，确认已选中「恋爱键盘」，再回到此页验证。")
+    }.background {
+      if step >= 2, !setup.request.isEmpty {
+        VerificationField(request: setup.request, mode: step == 2 ? permissionMode : nil) { text, request in
+          setup.acceptInputProof(text, request: request)
+        }
+        .id(setup.request)
+        .frame(width: 1, height: 1).opacity(0.02).accessibilityHidden(true)
+      }
+    }.task(id: setup.request) {
+      let request = setup.request
+      guard !request.isEmpty else { return }
+      for _ in 0..<24 {
+        do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+        guard phase == .active, setup.request == request else { return }
+        setup.checkCompletion()
+      }
+      guard setup.request == request else { return }
+      if step == 2 {
+        setup.cancelVerification()
+        issue = "暂时无法验证完全访问。请检查系统设置后再验证。"
+      } else {
+        // Keep the keyboard visible for people who need longer to find the globe.
+        issue = "还没检测到切换。请长按地球键选择「恋爱键盘」。"
+      }
     }.task {
       if model.openAdditionSettingsOnPresentation {
         model.openAdditionSettingsOnPresentation = false
-        step = 1
+        goToStep(1)
         openSettings()
       } else if model.returnedFromKeyboardAISetup {
         model.returnedFromKeyboardAISetup = false
         step = 3
         showAISetup = true
-      } else {
-        if setup.hasCompletedBefore {
-          recheckingExistingSetup = true
-          step = 2
-          readyToVerify = true
-        } else if step == 3 {
-          readyToVerify = true
-        }
-        let returnedFromSettings = refresh()
-        if recheckingExistingSetup && !returnedFromSettings && !setup.isComplete {
-          await Task.yield()
-          beginVerification()
-        }
+      } else if setup.waitingForSettings {
+        if phase == .active { refresh() }
+      } else if model.openAccessCheckOnPresentation {
+        model.openAccessCheckOnPresentation = false
+        goToStep(step == 1 && !setup.hasCompletedBefore ? 1 : 2)
+      } else if setup.hasCompletedBefore {
+        recheckingExistingSetup = true
+        step = 3
+        verifySwitch()
+      } else if step == 1 {
+        readyToVerify = KeyboardSetupCoordinator.enabledKeyboard != nil
       }
-
-      while !Task.isCancelled {
-        if phase == .active, !verificationRequest.isEmpty { setup.checkCompletion() }
-        do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-      }
-    }.task(id: setup.isComplete && (step == 3 || recheckingExistingSetup)) {
-      if setup.isComplete && (step == 3 || recheckingExistingSetup) { await refreshAI() }
+    }.task(id: setup.isComplete) {
+      if setup.isComplete { await refreshAI() }
     }.onChange(of: phase) { _, value in
-      if value == .active { _ = refresh() }
-      else { focused = false; verificationRequest = "" }
-    }.onChange(of: text) { _, value in
-      guard focused else { return }
-      setup.acceptInputProof(value, request: verificationRequest)
-    }.onChange(of: setup.fullAccessIsMissing) { _, missing in
-      if missing {
-        focused = false
-        verificationRequest = ""
-        step = 2
-        readyToVerify = false
-      }
-    }.onChange(of: setup.error) { _, error in
-      if !error.isEmpty { report(error) }
-    }.onChange(of: setup.isComplete) { _, complete in
-      if complete {
-        focused = false
-        verificationRequest = ""
+      if value == .active { refresh() }
+      else { setup.cancelVerification() }
+    }.onDisappear {
+      setup.cancelVerification()
+    }.onChange(of: setup.result) { _, result in
+      switch result {
+      case .accessDenied:
+        goToStep(2)
+        issue = "「允许完全访问」还未开启。请在系统设置中打开后再验证。"
+      case .accessGranted:
+        goToStep(3)
+      case .switched:
         issue = ""
-        if step < 3 && !recheckingExistingSetup {
-          step = step == 1 && !setup.verifiedFullAccess ? 2 : 3
-          readyToVerify = step == 3
-          setup.restartVerificationIfCompleted()
-        }
+      case nil:
+        break
       }
     }
   }
 
-  private var verificationField: some View {
-    TextField("", text: $text)
-      .focused($focused).autocorrectionDisabled().textInputAutocapitalization(.never)
-      .frame(width: 1, height: 1).opacity(0.02).accessibilityHidden(true)
-  }
-
-  private func advanceSettingsStep(to nextStep: Int) {
-    focused = false
-    verificationRequest = ""
+  private func goToStep(_ next: Int) {
+    setup.cancelVerification()
+    permissionMode = nil
+    recheckingExistingSetup = false
     issue = ""
-    readyToVerify = false
-    step = nextStep
-    if nextStep == 3 {
-      setup.restartVerificationIfCompleted()
-    }
-  }
-
-  private func beginVerification() {
-    guard !setup.isComplete else { return }
     readyToVerify = true
+    step = next
+  }
+
+  private func verifyAddition() {
+    guard KeyboardSetupCoordinator.enabledKeyboard != nil else {
+      issue = "还没检测到「恋爱键盘」。请在系统设置中添加后再验证。"
+      return
+    }
+    goToStep(2)
+  }
+
+  private func verifyAccess() {
+    guard let mode = KeyboardSetupCoordinator.enabledKeyboard else {
+      goToStep(1)
+      issue = "还没检测到「恋爱键盘」。请在系统设置中添加后再验证。"
+      return
+    }
     issue = ""
-    verificationRequest = setup.beginVerification(additionOnly: false, savesCompletion: step == 3 || recheckingExistingSetup)
-    text = verificationRequest
-    focused = true
+    permissionMode = mode
+    setup.beginVerification(.fullAccess)
+  }
+
+  private func verifySwitch() {
+    issue = ""
+    permissionMode = nil
+    setup.beginVerification(.keyboardSwitch)
   }
 
   private func refreshAI() async {
@@ -273,29 +249,24 @@ struct KeyboardSetupScreen: View {
     aiCheckFailed = !aiReady && !aiFailureReason.isEmpty
     if recheckingExistingSetup && !aiReady { showAISetup = true }
   }
-  private func refresh() -> Bool {
-    guard setup.didReturnFromSettings(), !setup.isComplete else { return false }
+  private func refresh() {
+    guard setup.didReturnFromSettings() else { return }
     readyToVerify = true
-    return true
   }
 
   private func openSettings() {
-    focused = false
-    verificationRequest = ""
+    permissionMode = nil
     issue = ""
     setup.willOpenSettings()
     Task {
       guard let url = URL(string: UIApplication.openSettingsURLString),
         await UIApplication.shared.open(url) else {
         _ = setup.didReturnFromSettings()
-        report("无法打开系统设置。请手动打开「设置 → 通用 → 键盘 → 键盘」，选择「恋爱键盘」。")
+        readyToVerify = true
+        issue = "无法打开系统设置。请手动打开「设置 → 通用 → 键盘 → 键盘」，选择「恋爱键盘」。"
         return
       }
     }
-  }
-
-  private func report(_ message: String) {
-    issue = message
   }
 
   private func openAIPage(_ page: Page) {
@@ -304,7 +275,7 @@ struct KeyboardSetupScreen: View {
   }
 
   private func dismiss() {
-    focused = false
+    setup.cancelVerification()
     model.dialog = nil
   }
 
@@ -312,7 +283,7 @@ struct KeyboardSetupScreen: View {
     let failure = issue.isEmpty ? (aiCheckFailed ? aiFailureReason : "") : issue
     return Text(failure.isEmpty ? text : failure)
       .font(.system(size: 14, weight: failure.isEmpty ? .regular : .medium))
-      .foregroundStyle(failure.isEmpty ? LA.muted : LA.accent)
+      .foregroundStyle(failure.isEmpty ? LA.muted : Color.red)
       .fixedSize(horizontal: false, vertical: true)
       .accessibilityIdentifier("keyboardSetupIssue")
   }
@@ -328,5 +299,44 @@ struct KeyboardSetupScreen: View {
         .frame(maxWidth: .infinity, minHeight: 44)
         .contentShape(Rectangle())
     }.buttonStyle(.plain).foregroundStyle(LA.accent)
+  }
+}
+
+// Only the permission check requests a particular input mode. The switch check
+// uses an ordinary responder so it observes the keyboard the user selects.
+private struct VerificationField: UIViewRepresentable {
+  let request: String
+  let mode: UITextInputMode?
+  let onChange: (String, String) -> Void
+
+  final class Field: UITextField {
+    var preferredMode: UITextInputMode?
+    override var textInputMode: UITextInputMode? { preferredMode ?? super.textInputMode }
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      guard window != nil else { return }
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.window != nil else { return }
+        self.becomeFirstResponder()
+      }
+    }
+  }
+
+  func makeUIView(context: Context) -> Field {
+    let field = Field()
+    field.preferredMode = mode
+    field.autocorrectionType = .no
+    field.autocapitalizationType = .none
+    field.text = request
+    field.addAction(UIAction { [weak field] _ in
+      onChange(field?.text ?? "", request)
+    }, for: .editingChanged)
+    return field
+  }
+
+  func updateUIView(_ uiView: Field, context: Context) {}
+
+  static func dismantleUIView(_ uiView: Field, coordinator: ()) {
+    uiView.resignFirstResponder()
   }
 }

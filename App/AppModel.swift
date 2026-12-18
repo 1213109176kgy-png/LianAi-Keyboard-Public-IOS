@@ -56,7 +56,7 @@ final class AppModel: ObservableObject {
     // (including the onboarding UI test) always exercise the real first-run path.
     if ProcessInfo.processInfo.environment["LIANAI_PREVIEW_PAGE"] != nil { return }
     #endif
-    if !keyboardSetup.hasCompletedBefore, !keyboardSetup.isComplete, dialog == nil { dialog = .setup }
+    if !keyboardSetup.isComplete, dialog == nil { dialog = .setup }
   }
   var versionLabel: String {
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -93,8 +93,10 @@ final class AppModel: ObservableObject {
   }
   func notice(_ text: String) { toast = text }
   var openAdditionSettingsOnPresentation = false
-  func openKeyboardSetup(openAdditionSettings: Bool = false) {
+  var openAccessCheckOnPresentation = false
+  func openKeyboardSetup(openAdditionSettings: Bool = false, checkAccess: Bool = false) {
     openAdditionSettingsOnPresentation = openAdditionSettings
+    openAccessCheckOnPresentation = checkAccess
     keyboardSetup.restartVerificationIfCompleted()
     dialog = .setup
   }
