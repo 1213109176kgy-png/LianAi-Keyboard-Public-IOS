@@ -10,46 +10,8 @@ final class KeyboardExtensionTests: XCTestCase {
     app.launch()
     let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
     settings.launch()
-    if settings.searchFields.firstMatch.exists {
-      let cancelSearch = settings.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "Cancel"])).firstMatch
-      if cancelSearch.exists { cancelSearch.tap() }
-    }
-    func find(_ titles: [String]) -> XCUIElement {
-      settings.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", titles))
-        .firstMatch
-    }
-    for _ in 0..<6 {
-      if settings.navigationBars["设置"].exists || settings.navigationBars["Settings"].exists {
-        break
-      }
-      if settings.navigationBars.buttons.firstMatch.exists {
-        settings.navigationBars.buttons.firstMatch.tap()
-      }
-    }
-    if !find(["通用", "General"]).exists { settings.swipeUp() }
-    find(["通用", "General"]).tap()
-    let keyboard = find(["键盘", "Keyboard"])
-    if !keyboard.exists { settings.swipeUp() }
-    keyboard.tap()
-    let keyboardsPage = settings.descendants(matching: .any).matching(identifier: "KEYBOARDS").firstMatch
-    if !keyboardsPage.waitForExistence(timeout: 2) {
-      // Restored Settings scroll positions can move a row during the first tap.
-      // Confirm the destination and retry the actual Keyboard row, not its label.
-      let back = settings.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["通用", "General"])).firstMatch
-      if back.exists { back.tap() }
-      let row = settings.descendants(matching: .any).matching(identifier: "com.apple.settings.general.keyboard").firstMatch
-      XCTAssertTrue(row.waitForExistence(timeout: 3), settings.debugDescription)
-      row.tap()
-    }
-    XCTAssertTrue(keyboardsPage.waitForExistence(timeout: 3), settings.debugDescription)
-    keyboardsPage.tap()
-    if !find(["恋爱键盘"]).exists {
-      settings.descendants(matching: .any).matching(
-        NSPredicate(
-          format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "添加新键盘", "Add New Keyboard")
-      ).firstMatch.tap()
-      find(["恋爱键盘"]).tap()
-    }
+    let permission = KeyboardTestSettings.accessSwitch(settings)
+    KeyboardTestSettings.grantAccess(permission, in: settings)
     app.activate()
     let input = app.textViews["trialInput"]
     app.buttons["试用键盘"].tap()
@@ -107,14 +69,16 @@ final class KeyboardExtensionTests: XCTestCase {
     capture("系统键盘-超会说草稿", app)
     app.buttons["keyboardMode.键盘"].tap()
     XCTAssertTrue(app.buttons["帮你回"].isHittable)
-    app.buttons["123"].tap()
+    app.buttons["符"].tap()
     app.buttons["›"].tap()
     app.buttons["›"].tap()
-    XCTAssertTrue(app.buttons["3/3"].exists)
+    XCTAssertTrue(app.buttons["——"].waitForExistence(timeout: 3))
     app.buttons["——"].tap()
     XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value ENDSWITH %@", "——"), object: input)], timeout: 3), .completed)
     capture("系统键盘-中文符号第三页", app)
-    app.buttons["返回拼音"].tap()
+    app.buttons["EN"].tap()
+    app.buttons["keyboardLanguageSwitch"].tap()
+    XCTAssertTrue(app.buttons["t9Key.6"].waitForExistence(timeout: 3))
     app.buttons["^_^"].tap()
     XCTAssertTrue(app.buttons["QAQ"].waitForExistence(timeout: 3))
     app.buttons["t9Key.4"].tap()
@@ -130,6 +94,11 @@ final class KeyboardExtensionTests: XCTestCase {
     app.buttons["›"].tap()
     XCTAssertTrue(app.buttons["2/2"].exists, "常用表情必须包含完整40项")
     XCTAssertTrue(app.buttons["😁"].exists)
+    let beforeEmoji = input.value as? String ?? ""
+    app.buttons["😁"].tap()
+    XCTAssertEqual(input.value as? String, beforeEmoji + "😁")
+    app.buttons["⌫"].tap()
+    XCTAssertEqual(input.value as? String, beforeEmoji)
     capture("系统键盘-常用表情第二页", app)
     app.buttons["返回"].tap()
     XCUIDevice.shared.orientation = .landscapeLeft

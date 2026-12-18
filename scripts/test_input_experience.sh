@@ -19,12 +19,14 @@ cleanup() {
   trap - EXIT
   if [[ -n "$simulator_id" ]]; then
     xcrun simctl io "$simulator_id" screenshot "$OUTPUT/final-screen.png" >/dev/null 2>&1 || true
-    # Only remove the fresh simulator whose UUID was returned by our create call.
-    xcrun simctl shutdown "$simulator_id" >/dev/null 2>&1 || true
-    xcrun simctl delete "$simulator_id" >/dev/null 2>&1 || true
+    if [[ -n "$created_simulator" ]]; then
+      xcrun simctl shutdown "$created_simulator" >/dev/null 2>&1 || true
+      xcrun simctl delete "$created_simulator" >/dev/null 2>&1 || true
+    fi
   fi
   exit "$status"
 }
+created_simulator=""
 trap cleanup EXIT
 
 xcodebuild -version | tee "$OUTPUT/xcode-version.txt"
@@ -59,22 +61,29 @@ for runtime in sorted(devices, key=runtime_version, reverse=True):
     selection = {'suite': sys.argv[1].rsplit('-', 1)[-1], 'device': device['name'],
                  'device_type': device_type, 'runtime': runtime}
     (output / 'environment.json').write_text(json.dumps(selection, indent=2) + '\n')
-    print(device_type + '\t' + runtime)
+    print(device_type + '\t' + runtime + '\t' + device['udid'])
     break
 else:
     raise SystemExit('No available iPhone Simulator matches IOS_TEST_DEVICE_NAME on an installed iOS runtime')
 PY
 )"
-IFS=$'\t' read -r device_type runtime_id <<< "$selection"
-simulator_id="$(xcrun simctl create "LianAi-input-$SUITE-${GITHUB_RUN_ID:-local}-$$" "$device_type" "$runtime_id")"
+IFS=$'\t' read -r device_type runtime_id runner_device <<< "$selection"
+# Each GitHub-hosted job already gets a fresh VM. On a developer's Mac only
+# operate on a simulator created here, never an existing user's device.
+if [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]; then
+  simulator_id="$runner_device"
+else
+  created_simulator="$(xcrun simctl create "LianAi-input-$SUITE-$$" "$device_type" "$runtime_id")"
+  simulator_id="$created_simulator"
+fi
 if [[ ! "$simulator_id" =~ ^[0-9A-Fa-f-]{36}$ ]]; then
   printf 'simctl did not return a valid UUID; refusing to operate on a simulator.\n' >&2
   simulator_id=""
   exit 2
 fi
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
-xcrun simctl boot "$simulator_id"
-xcrun simctl bootstatus "$simulator_id" -b | tee "$OUTPUT/simulator-boot.log"
+cat "$OUTPUT/environment.json"
+# xcodebuild starts the chosen simulator as part of the test action.
 printf 'suite\tstatus\n' > "$OUTPUT/status.tsv"
 
 run_tests() {
@@ -84,7 +93,7 @@ run_tests() {
   if xcodebuild -project LianAiKeyboard.xcodeproj -scheme LianAiKeyboard \
     -configuration Debug -destination "platform=iOS Simulator,id=$simulator_id" \
     -derivedDataPath "$DERIVED_DATA" -parallel-testing-enabled NO \
-    -test-timeouts-enabled YES -maximum-test-execution-time-allowance 360 \
+    -test-timeouts-enabled YES -maximum-test-execution-time-allowance 480 \
     -resultBundlePath "$OUTPUT/$name.xcresult" \
     "$@" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
     test 2>&1 | tee "$OUTPUT/$name.log"; then
@@ -93,6 +102,10 @@ run_tests() {
     status=$?
   fi
   printf '%s\t%s\n' "$name" "$status" >> "$OUTPUT/status.tsv"
+  if [[ -d "$OUTPUT/$name.xcresult" ]]; then
+    xcrun xcresulttool get test-results summary --path "$OUTPUT/$name.xcresult" \
+      > "$OUTPUT/$name-summary.json" || true
+  fi
   return "$status"
 }
 

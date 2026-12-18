@@ -1,9 +1,24 @@
 import XCTest
 import UIKit
+import LianAiCore
 @testable import LianAiKeyboard
 
 @MainActor
 final class KeyboardTouchTests: XCTestCase {
+  func testNewKeyboardStartsLightAndManualThemeSurvivesReload() throws {
+    let suite = "keyboard.theme.tests." + UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let first = SharedStore(defaults: defaults)
+    XCTAssertEqual(first.settings.theme, "亮色模式")
+    for theme in ["暗黑模式", "自适应系统", "亮色模式"] {
+      first.settings.theme = theme
+      let newKeyboard = SharedStore(defaults: defaults)
+      newKeyboard.reload()
+      XCTAssertEqual(newKeyboard.settings.theme, theme)
+    }
+  }
+
   func testRepeatedPressAndCancellationRestoreKeyColor() {
     // Sample the key face above the title. Rendering the model layer ignores
     // the brief fade after release and checks its final color without sleeps.
@@ -14,7 +29,7 @@ final class KeyboardTouchTests: XCTestCase {
         key.layer.render(in: context.cgContext)
       }
     }
-    for name in ["MNO", "a", "空格", "发送"] {
+    for name in ["MNO", "a", "空格", "⌫", "符", "发送"] {
       var count = 0
       let key = InputKey(name, background: .white, foreground: .black) { count += 1 }
       key.activatesOnTouchDown = name == "MNO" || name == "a"
@@ -76,6 +91,7 @@ final class KeyboardTouchTests: XCTestCase {
     let key = InputKey("⌫", background: .white, foreground: .black) {}
     key.enableDeleteRepeat { count += 1; return true }
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    defer { window.isHidden = true }
     window.addSubview(key)
     XCTAssertNotNil(key.window)
     // Start the same repeating action as the long-press recognizer; this tests
@@ -136,5 +152,80 @@ final class KeyboardTouchTests: XCTestCase {
     XCTAssertFalse(line.arrangedSubviews[2].isHidden)
     XCTAssertFalse(strip.scroll.delaysContentTouches)
     XCTAssertTrue(strip.scroll.touchesShouldCancel(in: first), "立即触摸后，滑动仍必须能取消候选按钮")
+  }
+}
+
+@MainActor
+final class KeyboardDraftViewTests: XCTestCase {
+  private func point(atCharacter index: Int, in view: KeyboardDraftView) throws -> CGPoint {
+    let text = view.scroll.text ?? ""
+    let offset = text.prefix(index).utf16.count
+    let position = try XCTUnwrap(view.scroll.position(from: view.scroll.beginningOfDocument, offset: offset))
+    let rect = view.scroll.caretRect(for: position)
+    return view.scroll.convert(CGPoint(x: rect.midX, y: rect.midY), to: view)
+  }
+
+  func testSameHorizontalPositionOnDifferentLinesTargetsDifferentCharacters() throws {
+    let view = KeyboardDraftView(frame: CGRect(x: 0, y: 0, width: 240, height: 64))
+    view.display("abc\ndef\nghi│", caret: 11, color: .black)
+    view.layoutIfNeeded()
+    let first = try point(atCharacter: 0, in: view)
+    let second = try point(atCharacter: 4, in: view)
+    let third = try point(atCharacter: 8, in: view)
+    XCTAssertEqual(first.x, second.x, accuracy: 1)
+    XCTAssertEqual(second.x, third.x, accuracy: 1)
+    XCTAssertLessThan(first.y, second.y)
+    XCTAssertLessThan(second.y, third.y)
+    XCTAssertEqual(view.insertionIndex(at: first), 0)
+    XCTAssertEqual(view.insertionIndex(at: second), 4,
+                   "相同横坐标点第二行必须定位第二行，不能跳到全文开头")
+    XCTAssertEqual(view.insertionIndex(at: third), 8)
+  }
+
+  func testLongDraftRevealsCaretAndCanScrollBackWithoutLosingText() throws {
+    let view = KeyboardDraftView(frame: CGRect(x: 0, y: 0, width: 240, height: 48))
+    let original = (1...12).map { "第\($0)行：今天也要好好聊天。" }.joined(separator: "\n")
+    view.display(original + "│", caret: original.count, color: .black)
+    view.layoutIfNeeded()
+    XCTAssertEqual(view.scroll.text, original + "│", "超过三行也必须保留全文")
+    XCTAssertGreaterThan(view.scroll.contentSize.height, view.scroll.bounds.height)
+    XCTAssertGreaterThan(view.scroll.contentOffset.y, 0)
+    let caret = try point(atCharacter: original.count, in: view)
+    XCTAssertTrue(view.bounds.contains(caret), "长草稿当前光标必须滚动到可见位置")
+    view.scroll.setContentOffset(.zero, animated: false)
+    view.layoutIfNeeded()
+    XCTAssertEqual(view.scroll.contentOffset.y, 0, accuracy: 1)
+    let start = try point(atCharacter: 0, in: view)
+    XCTAssertTrue(view.bounds.contains(start))
+    XCTAssertEqual(view.insertionIndex(at: start), 0, "手动滚回开头后应可定位并继续编辑")
+    view.display(original + "│", caret: original.count, color: .systemPink)
+    view.layoutIfNeeded()
+    XCTAssertEqual(view.scroll.contentOffset.y, 0, accuracy: 1,
+                   "内容和光标未变化的刷新不能打断用户回看草稿")
+  }
+
+  func testEmojiAndVisibleCaretUseOriginalCharacterIndices() throws {
+    let view = KeyboardDraftView(frame: CGRect(x: 0, y: 0, width: 240, height: 64))
+    let original = "A👩🏽‍💻B\nC🇨🇳D"
+    let caret = 2
+    let split = original.index(original.startIndex, offsetBy: caret)
+    let rendered = String(original[..<split]) + "│" + String(original[split...])
+    view.display(rendered, caret: caret, color: .black)
+    view.layoutIfNeeded()
+    for expected in [0, 1, 2, 3, 4, 5, 6, 7] {
+      let displayed = expected > caret ? expected + 1 : expected
+      let point = try point(atCharacter: displayed, in: view)
+      XCTAssertEqual(view.insertionIndex(at: point), expected,
+                     "Emoji的多个UTF-16单元和显示光标不能增加原文字符下标")
+    }
+    let afterCursor = try point(atCharacter: caret + 1, in: view)
+    XCTAssertEqual(view.insertionIndex(at: afterCursor), caret)
+  }
+
+  func testPlaceholderHasNoEditableInsertionPoint() {
+    let view = KeyboardDraftView(frame: CGRect(x: 0, y: 0, width: 240, height: 64))
+    view.display("输入你想说的话", caret: nil, color: .gray)
+    view.layoutIfNeeded()
+    XCTAssertNil(view.insertionIndex(at: CGPoint(x: 20, y: 12)))
   }
 }

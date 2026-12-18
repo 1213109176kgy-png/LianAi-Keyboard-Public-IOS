@@ -24,6 +24,9 @@ enum KeyboardUITestSupport {
       settings.predictions = false
       settings.predictionLearning = false
       settings.volume = 0
+      if ProcessInfo.processInfo.environment["LIANAI_TYPING_UI_TEST_CUSTOM_WORDS"] == "1" {
+        settings.typing = [Word(term: "hello"), Word(term: "你好", hint: "nihao")]
+      }
       SharedStore.shared.settings = settings
     }
     // Live result-page reviews can seed benign source text from the host app

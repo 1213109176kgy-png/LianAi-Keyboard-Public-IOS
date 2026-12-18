@@ -143,6 +143,10 @@ extension RimeIntegrationTests {
 @MainActor
 final class KeyboardTypingLatencyTests: XCTestCase {
   func testBundledT9KeyAndCandidateWindowLatency() {
+    measureRun("initial")
+    measureRun("reopen")
+  }
+  private func measureRun(_ phase: String) {
     let runtime = RimeRuntime()
     let startup = ProcessInfo.processInfo.systemUptime
     runtime.start(nineKey: true)
@@ -166,7 +170,7 @@ final class KeyboardTypingLatencyTests: XCTestCase {
     func percentile(_ values: [Double], _ p: Double) -> Double {
       let sorted = values.sorted(); return sorted[min(sorted.count - 1, Int(Double(sorted.count - 1) * p))]
     }
-    print("TYPING_LATENCY startup_ms=\(startupMs) key_p50_ms=\(percentile(keys, 0.5)) key_p95_ms=\(percentile(keys, 0.95)) key_max_ms=\(keys.max()!) window_p50_ms=\(percentile(windows, 0.5)) window_p95_ms=\(percentile(windows, 0.95)) window_max_ms=\(windows.max()!) count=\(keys.count)")
+    print("TYPING_LATENCY phase=\(phase) startup_ms=\(startupMs) key_p50_ms=\(percentile(keys, 0.5)) key_p95_ms=\(percentile(keys, 0.95)) key_max_ms=\(keys.max()!) window_p50_ms=\(percentile(windows, 0.5)) window_p95_ms=\(percentile(windows, 0.95)) window_max_ms=\(windows.max()!) count=\(keys.count)")
   }
 }
 

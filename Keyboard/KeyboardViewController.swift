@@ -20,7 +20,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private var prefixSignature: String?
   private var candidateStrip: KeyboardChoiceStrip?
   private var spellingStrip: KeyboardChoiceStrip?
-  private weak var draftEditor: UILabel?
+  private weak var draftEditor: KeyboardDraftView?
   private var letterKeys: [(InputKey, String)] = []
   private let keyboardBody = UIView()
   private var keyboardBodyTop: NSLayoutConstraint?
@@ -612,7 +612,10 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         let compact = code.lowercased().filter { $0.isASCII && $0.isLetter }
         return (settings.layout == "九宫格拼音" ? Self.t9(compact) : compact).hasPrefix(raw)
       }.prefix(8).map { InputCandidate(text: $0.term, comment: $0.hint, index: -1) }
-      result = Array(custom) + result
+      if !custom.isEmpty {
+        var seen = Set<String>()
+        result = (Array(custom) + result).filter { seen.insert($0.text.lowercased()).inserted }
+      }
     }
     guard !selectedSpelling.isEmpty else {
       guard !english, raw.count >= 2 else { return result }
@@ -1329,20 +1332,11 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       content.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
       content.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12),
     ])
-    let text =
-      draft.isEmpty && rime.preedit.isEmpty && englishBuffer.isEmpty
-      ? "输入你想说的话，AI帮你优化"
-      : String(draft.prefix(draftCursor)) + rime.displayPreedit + englishBuffer + "│"
-        + String(draft.dropFirst(draftCursor))
-    let editor = label(draft.isEmpty && !error.isEmpty ? error : text, size: 13, color: draft.isEmpty ? error.isEmpty ? muted : accent : ink)
+    let editor = KeyboardDraftView(frame: .zero)
     draftEditor = editor
     editor.accessibilityIdentifier = "keyboardAIDraft"
-    editor.numberOfLines = 3
     editor.heightAnchor.constraint(equalToConstant: compact ? 22 : 45).isActive = true
-    editor.isUserInteractionEnabled = true
-    editor.isAccessibilityElement = true
-    editor.accessibilityTraits = .staticText
-    editor.accessibilityLabel = draft.isEmpty && !error.isEmpty ? error : text
+    updateDraftEditor()
     editor.addGestureRecognizer(
       UITapGestureRecognizer(target: self, action: #selector(draftTapped(_:))))
     content.addArrangedSubview(editor)
@@ -1366,19 +1360,19 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
   }
   private func updateDraftEditor() {
-    let text = draft.isEmpty && rime.preedit.isEmpty && englishBuffer.isEmpty
-      ? "输入你想说的话，AI帮你优化"
-      : String(draft.prefix(draftCursor)) + rime.displayPreedit + englishBuffer + "│"
-        + String(draft.dropFirst(draftCursor))
-    let displayed = draft.isEmpty && !error.isEmpty ? error : text
-    draftEditor?.text = displayed
-    draftEditor?.accessibilityLabel = displayed
-    draftEditor?.textColor = draft.isEmpty ? error.isEmpty ? muted : accent : ink
+    if draft.isEmpty && (rime.preedit.isEmpty && englishBuffer.isEmpty || !error.isEmpty) {
+      draftEditor?.display(error.isEmpty ? "输入你想说的话，AI帮你优化" : error,
+                           caret: nil, color: error.isEmpty ? muted : accent)
+      return
+    }
+    let before = String(draft.prefix(draftCursor)) + rime.displayPreedit + englishBuffer
+    draftEditor?.display(before + "│" + String(draft.dropFirst(draftCursor)),
+                         caret: before.count, color: draft.isEmpty ? muted : ink)
   }
   @objc private func draftTapped(_ gesture: UITapGestureRecognizer) {
-    guard let l = gesture.view as? UILabel, rime.preedit.isEmpty else { return }
-    let ratio = max(0, min(1, gesture.location(in: l).x / l.bounds.width))
-    draftCursor = min(draft.count, Int(CGFloat(draft.count) * ratio))
+    guard let editor = draftEditor, rime.preedit.isEmpty, englishBuffer.isEmpty,
+      let index = editor.insertionIndex(at: gesture.location(in: editor)) else { return }
+    draftCursor = min(draft.count, index)
     render()
   }
   @discardableResult
