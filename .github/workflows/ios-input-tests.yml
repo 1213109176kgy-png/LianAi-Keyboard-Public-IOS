@@ -1,0 +1,71 @@
+name: iOS Input Experience Tests
+
+on:
+  push:
+    branches: ['ci/ios-input-tests-*']
+
+# This workflow never reads signing secrets and has no publishing steps.
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test core packages independently
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/ios-input-core"
+          failed=0
+          swift test --package-path Packages/LianAiCore 2>&1 | tee "$RUNNER_TEMP/ios-input-core/LianAiCore.log" || failed=1
+          swift test --package-path Packages/KeyboardCore 2>&1 | tee "$RUNNER_TEMP/ios-input-core/KeyboardCore.log" || failed=1
+          exit "$failed"
+      - name: Save core test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-input-core-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-input-core
+          retention-days: 7
+          if-no-files-found: warn
+
+  simulator:
+    name: Simulator ${{ matrix.suite }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [host, typing, setup]
+    # No dependency on the core or setup job: typing failures remain observable.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore Rime simulator frameworks
+        run: bash scripts/ensure_rime_vendor.sh fetch
+      - name: Generate test project
+        run: python3 scripts/generate_project.py
+      - name: Run isolated simulator tests
+        env:
+          IOS_TEST_OUTPUT_DIR: ${{ runner.temp }}/ios-input-${{ matrix.suite }}
+        run: bash scripts/test_input_experience.sh '${{ matrix.suite }}'
+      - name: Save simulator results and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-input-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ios-input-${{ matrix.suite }}/*.xcresult
+            ${{ runner.temp }}/ios-input-${{ matrix.suite }}/*.log
+            ${{ runner.temp }}/ios-input-${{ matrix.suite }}/*.txt
+            ${{ runner.temp }}/ios-input-${{ matrix.suite }}/*.json
+            ${{ runner.temp }}/ios-input-${{ matrix.suite }}/status.tsv
+            ${{ runner.temp }}/ios-input-${{ matrix.suite }}/*.png
+          retention-days: 7
+          if-no-files-found: warn
