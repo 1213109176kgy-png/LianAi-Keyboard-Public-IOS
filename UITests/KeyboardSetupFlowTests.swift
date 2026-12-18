@@ -128,12 +128,12 @@ final class KeyboardSetupFlowTests: XCTestCase {
     let accessStep = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
       "keyboardSetupStatus", "允许完全访问")).firstMatch
     app.buttons["keyboardSetupActivate"].tap()
-    chooseKeyboard(app, until: accessStep)
     XCTAssertTrue(accessStep.waitForExistence(timeout: 10), app.debugDescription)
     app.buttons["keyboardSetupSettings"].tap()
     XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
     _ = accessSwitch(settings)
     app.activate()
+    app.buttons["keyboardSetupActivate"].tap()
     app.buttons["keyboardSetupActivate"].tap()
     let denied = app.staticTexts["已切换到恋爱键盘，但「允许完全访问」还未开启。"]
     chooseKeyboard(app, until: denied)
@@ -152,7 +152,6 @@ final class KeyboardSetupFlowTests: XCTestCase {
     app.launch()
     app.buttons["keyboardSetupActivate"].tap()
     let switchStep = app.staticTexts["切换到恋爱键盘"]
-    chooseKeyboard(app, until: switchStep)
     XCTAssertTrue(switchStep.waitForExistence(timeout: 10))
     app.buttons["keyboardSetupActivate"].tap()
     chooseKeyboard(app, until: app.buttons["keyboardSetupContinueToAI"])
