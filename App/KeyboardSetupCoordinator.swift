@@ -26,19 +26,25 @@ final class KeyboardSetupCoordinator: ObservableObject {
     isComplete = defaults.bool(forKey: completedKey) && !waitingForSettings
   }
 
-  // Match our private-use BCP 47 tag, never just "zh-Hans" or the number of keyboards.
-  // Older installations may still have the previous language cached by iOS.
-  static func matchesKeyboard(language: String?, modeDescription: @autoclosure () -> String) -> Bool {
-    if language?.replacingOccurrences(of: "_", with: "-").lowercased() == "zh-hans-x-lianai" { return true }
-    guard let appID = Bundle.main.bundleIdentifier else { return false }
+  // The language can be shared by multiple keyboards. Compare our extension's
+  // exact ID in the input mode's in-memory archive, without activating any field.
+  // UIKit does not promise a fixed archive format. Fail closed if the ID is absent.
+  static func matchesKeyboard(archive: Data) -> Bool {
+    guard let appID = Bundle.main.bundleIdentifier,
+      let plist = try? PropertyListSerialization.propertyList(from: archive, format: nil) as? [String: Any],
+      let objects = plist["$objects"] as? [Any] else { return false }
     let id = appID + ".Keyboard"
-    return modeDescription().split { !$0.isLetter && !$0.isNumber && !".-_".contains($0) }
-      .contains { $0 == id }
+    return objects.contains { object in
+      guard let value = object as? String else { return false }
+      return value == id || value.hasPrefix(id + "@")
+    }
   }
 
   static var enabledKeyboard: UITextInputMode? {
-    UITextInputMode.activeInputModes.first {
-      matchesKeyboard(language: $0.primaryLanguage, modeDescription: $0.description)
+    UITextInputMode.activeInputModes.first { mode in
+      guard let data = try? NSKeyedArchiver.archivedData(withRootObject: mode, requiringSecureCoding: true)
+      else { return false }
+      return matchesKeyboard(archive: data)
     }
   }
 

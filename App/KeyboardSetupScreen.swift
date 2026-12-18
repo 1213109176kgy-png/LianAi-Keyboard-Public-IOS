@@ -311,6 +311,9 @@ private struct VerificationField: UIViewRepresentable {
 
   final class Field: UITextField {
     var preferredMode: UITextInputMode?
+    override var textInputContextIdentifier: String? {
+      preferredMode == nil ? super.textInputContextIdentifier : "keyboard.setup.permission"
+    }
     override var textInputMode: UITextInputMode? { preferredMode ?? super.textInputMode }
     override func didMoveToWindow() {
       super.didMoveToWindow()
@@ -338,5 +341,8 @@ private struct VerificationField: UIViewRepresentable {
 
   static func dismantleUIView(_ uiView: Field, coordinator: ()) {
     uiView.resignFirstResponder()
+    if uiView.preferredMode != nil {
+      UIResponder.clearTextInputContextIdentifier("keyboard.setup.permission")
+    }
   }
 }

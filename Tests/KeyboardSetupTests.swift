@@ -15,19 +15,18 @@ final class KeyboardSetupTests: XCTestCase {
     try test(defaults, KeyboardSetupMailbox(directory: directory))
   }
 
-  func testAdditionRecognizesOnlyOurLanguageTagOrExactExtensionIdentifier() async throws {
+  func testAdditionRequiresOurExactExtensionIdentifier() async throws {
     let id = try XCTUnwrap(Bundle.main.bundleIdentifier) + ".Keyboard"
-    for tag in ["zh-Hans-x-lianai", "zh_Hans_x_LianAi"] {
-      XCTAssertTrue(KeyboardSetupCoordinator.matchesKeyboard(language: tag, modeDescription: ""))
+    func matches(_ candidate: String) throws -> Bool {
+      let data = try NSKeyedArchiver.archivedData(
+        withRootObject: ["language": "zh-Hans", "identifier": candidate], requiringSecureCoding: true)
+      return KeyboardSetupCoordinator.matchesKeyboard(archive: data)
     }
-    for tag in ["zh-Hans", "zh-Hans-CN", "zh-Hant", "zh-Hans-x-lianai2", "zh-Hans-x-other"] {
-      XCTAssertFalse(KeyboardSetupCoordinator.matchesKeyboard(language: tag, modeDescription: "com.other.Keyboard"))
-    }
-    // iOS can keep an older installation's zh-Hans tag after an app update.
-    XCTAssertTrue(KeyboardSetupCoordinator.matchesKeyboard(
-      language: "zh-Hans", modeDescription: "<Mode; identifier = \(id); language = zh-Hans>"))
-    for other in ["other." + id, id + "2", id + ".other", id + "-other", id + "_other"] {
-      XCTAssertFalse(KeyboardSetupCoordinator.matchesKeyboard(language: nil, modeDescription: other))
+    XCTAssertTrue(try matches(id))
+    XCTAssertTrue(try matches(id + "@sw=default"))
+    XCTAssertFalse(KeyboardSetupCoordinator.matchesKeyboard(archive: Data()))
+    for other in ["zh-Hans", "zh-Hans-x-lianai", "other." + id, id + "2", id + ".other", id + "-other", id + "_other"] {
+      XCTAssertFalse(try matches(other))
     }
   }
 
