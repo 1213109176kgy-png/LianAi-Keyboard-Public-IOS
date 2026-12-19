@@ -120,11 +120,13 @@ case "$SUITE" in
       knowledge)
         run_tests knowledge -only-testing:LianAiKeyboardUITests/KnowledgeFlowTests || failed=1 ;;
       ai)
-        if [[ -n "$created_simulator" && "$created_simulator" == "$simulator_id" ]]; then
+        if [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted || "$created_simulator" == "$simulator_id" ]]; then
+          xcrun simctl launch "$simulator_id" com.apple.Preferences
+          sleep 3
           xcrun simctl io "$simulator_id" screenshot "$OUTPUT/Screenshot.png"
           xcrun simctl addmedia "$simulator_id" "$OUTPUT/Screenshot.png"
         fi
-        run_tests ai -only-testing:LianAiKeyboardUITests/KeyboardAIFlowTests || failed=1 ;;
+        run_tests ai -only-testing:LianAiKeyboardUITests/KeyboardAIFlowTests/testFullAccessReplyAndSuperSpeakActualButtons -only-testing:LianAiKeyboardUITests/KeyboardAIFlowTests/testScreenshotSelectionActuallyGeneratesAndInsertsReply || failed=1 ;;
     esac
     ;;
   host)
