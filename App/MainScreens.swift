@@ -25,11 +25,11 @@ struct HomeScreen: View {
           model.openKeyboardSetup(openAdditionSettings: true)
         }.accessibilityIdentifier("homeAddKeyboard")
         Divider()
-        step("2", "允许完全访问", "在系统设置中开启完全访问，已开启可直接验证") {
+        step("2", "允许完全访问", "进入恋爱键盘设置，打开「允许完全访问」") {
           model.openKeyboardSetup(checkAccess: true)
         }
         Divider()
-        step("3", "切换输入法", "在输入框中长按地球键选择恋爱键盘") { model.openKeyboardSetup() }
+        step("3", "切换输入法", "看图找到左下角地球键，长按选择恋爱键盘") { model.openKeyboardSetup(reminderStep: 3) }
         Divider()
         step("4", "配置 AI 大模型", "购买套餐免配置，或填自己的模型接口") { model.navigate(.models) }
       }
@@ -147,6 +147,9 @@ struct TrialScreen: View {
   @EnvironmentObject private var model: AppModel
   @Environment(\.scenePhase) private var phase
   @State private var text = ""
+  #if DEBUG
+  @State private var submitted = ""
+  #endif
   @FocusState private var focused: Bool
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
@@ -158,9 +161,18 @@ struct TrialScreen: View {
               .top, 12
             ).padding(.leading, 6).allowsHitTesting(false)
           }
-          TextEditor(text: $text).font(.system(size: 14)).frame(height: 190)
-            .scrollContentBackground(.hidden).focused($focused).accessibilityIdentifier(
-              "trialInput")
+          #if DEBUG
+          if ProcessInfo.processInfo.environment["LIANAI_SEND_TEST"] == "1" {
+            VStack {
+              TextField("", text: $text).submitLabel(.send).focused($focused)
+                .accessibilityIdentifier("trialInput")
+                .onSubmit { submitted = text; text = "" }
+              Text(submitted).accessibilityIdentifier("trialSubmitted")
+            }.frame(height: 190)
+          } else { trialEditor }
+          #else
+          trialEditor
+          #endif
         }.padding(10).background(LA.key, in: RoundedRectangle(cornerRadius: 16))
         LAButton(title: "试用键盘") {
           focused = false
@@ -173,6 +185,12 @@ struct TrialScreen: View {
       }
       Hint("长按系统键盘上的地球键，选择「恋爱键盘」。尚未启用时，请先到系统键盘设置添加。")
     }.onChange(of: phase) { _, phase in if phase != .active { focused = false } }
+  }
+}
+private extension TrialScreen {
+  var trialEditor: some View {
+    TextEditor(text: $text).font(.system(size: 14)).frame(height: 190)
+      .scrollContentBackground(.hidden).focused($focused).accessibilityIdentifier("trialInput")
   }
 }
 struct SettingsHub: View {

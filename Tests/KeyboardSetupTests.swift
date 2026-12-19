@@ -15,6 +15,21 @@ final class KeyboardSetupTests: XCTestCase {
     try test(defaults, KeyboardSetupMailbox(directory: directory))
   }
 
+  func testReadingReminderDoesNotGrantPermissionOrCompleteVerification() throws {
+    try withFixture { defaults, mailbox in
+      let setup = KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox)
+      XCTAssertFalse(setup.hasReadReminderGuide)
+      setup.beginVerification(.fullAccess)
+      setup.finishReminderGuide()
+      XCTAssertTrue(setup.hasReadReminderGuide)
+      XCTAssertFalse(setup.isComplete)
+      XCTAssertFalse(setup.hasCompletedBefore)
+      XCTAssertTrue(setup.request.isEmpty)
+      XCTAssertNil(setup.result)
+      XCTAssertTrue(KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox).hasReadReminderGuide)
+    }
+  }
+
   func testAdditionRequiresOurExactExtensionIdentifier() async throws {
     let id = try XCTUnwrap(Bundle.main.bundleIdentifier) + ".Keyboard"
     func matches(_ candidate: String) throws -> Bool {
