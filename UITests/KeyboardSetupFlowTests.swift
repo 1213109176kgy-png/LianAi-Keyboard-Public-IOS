@@ -149,6 +149,8 @@ final class KeyboardSetupFlowTests: XCTestCase {
     let welcome = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
     if welcome.waitForExistence(timeout: 2) { welcome.tap() }
     field.typeText("hi")
+    let complete = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value ==[c] %@", "hi"), object: field)
+    XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 4), .completed)
     XCTAssertEqual((field.value as? String)?.lowercased(), "hi")
     capture("第三步-试打成功", app)
     field.typeText("\n")
