@@ -2000,7 +2000,12 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
           aiGuide = true
           render()
         } else {
-          showError(error.localizedDescription)
+          let message = (error as? URLError)?.code == .timedOut ? "请求超时，请稍后重试" : error.localizedDescription
+          if mode == "超会说" {
+            self.showPrompt("优化失败，原文已保留", message: message)
+          } else {
+            showError(message)
+          }
         }
       }
     }

@@ -123,7 +123,12 @@ case "$SUITE" in
           printf '%s' '导入的完整正文' > "$container/Documents/知识库导入验收.md"
         fi
         run_tests knowledge -only-testing:LianAiKeyboardUITests/KnowledgeFlowTests || failed=1 ;;
-      ai) run_tests ai -only-testing:LianAiKeyboardUITests/KeyboardAIFlowTests || failed=1 ;;
+      ai)
+        if [[ -n "$created_simulator" && "$created_simulator" == "$simulator_id" ]]; then
+          xcrun simctl io "$simulator_id" screenshot "$OUTPUT/Screenshot.png"
+          xcrun simctl addmedia "$simulator_id" "$OUTPUT/Screenshot.png"
+        fi
+        run_tests ai -only-testing:LianAiKeyboardUITests/KeyboardAIFlowTests || failed=1 ;;
     esac
     ;;
   host)
