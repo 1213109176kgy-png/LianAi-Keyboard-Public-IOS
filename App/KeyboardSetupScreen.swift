@@ -6,9 +6,8 @@ struct KeyboardSetupScreen: View {
   @ObservedObject var setup: KeyboardSetupCoordinator
   @AppStorage("keyboard.setup.reminderStep.v1") private var savedStep = 1
   @State private var step = 1
-  @State private var trial = ""
+  @State private var focusRequest = 0
   @State private var issue = ""
-  @FocusState private var tryingKeyboard: Bool
   private let titles = ["添加恋爱键盘", "允许完全访问", "切换到恋爱键盘", "按需开启 AI"]
 
   var body: some View {
@@ -29,26 +28,10 @@ struct KeyboardSetupScreen: View {
             instruction("开启完全访问", "打开「允许完全访问」，在弹窗中点「允许」。")
           case 3:
             VStack(alignment: .leading, spacing: 10) {
-              Button("先点输入框") { tryingKeyboard = true }
+              Button("先点输入框") { focusRequest += 1 }
                 .buttonStyle(.plain).font(.headline)
-              TextField("试着输入「你好」", text: $trial)
-                .textFieldStyle(.plain).focused($tryingKeyboard).tint(LA.accent)
-                .submitLabel(.done).onSubmit { tryingKeyboard = false }
-                .padding(.leading, 54).padding(.trailing, 16)
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .background(LA.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(alignment: .leading) {
-                  Image(systemName: "keyboard").font(.title3).foregroundStyle(LA.accent)
-                    .padding(.leading, 16).allowsHitTesting(false).accessibilityHidden(true)
-                }
-                .overlay {
-                  RoundedRectangle(cornerRadius: 16)
-                    .stroke(LA.accent.opacity(tryingKeyboard ? 0.9 : 0.32), lineWidth: tryingKeyboard ? 2 : 1)
-                    .allowsHitTesting(false)
-                }
-                .contentShape(Rectangle())
-                .simultaneousGesture(TapGesture().onEnded { tryingKeyboard = true })
-                .accessibilityIdentifier("keyboardSetupTrialInput")
+              GuideTrialField(focusRequest: focusRequest)
+                .frame(height: 56)
             }
             switchIllustration
             menuIllustration
@@ -65,7 +48,6 @@ struct KeyboardSetupScreen: View {
                 .frame(maxWidth: 104)
             }
             LAButton(title: step == 4 ? "已完成，开始使用" : "已完成，下一步") {
-              tryingKeyboard = false
               if step == 4 { setup.finishReminderGuide(); model.dialog = nil }
               else { changeStep(step + 1) }
             }.accessibilityIdentifier(step == 4 ? "keyboardSetupFinish" : "keyboardSetupNext")
@@ -76,7 +58,7 @@ struct KeyboardSetupScreen: View {
         .navigationTitle("键盘使用引导").navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .topBarTrailing) {
-            Button("稍后设置") { tryingKeyboard = false; model.dialog = nil }
+            Button("稍后设置") { model.dialog = nil }
               .accessibilityIdentifier("keyboardSetupClose")
           }
         }
@@ -105,13 +87,19 @@ struct KeyboardSetupScreen: View {
     }
   }
 
+  private static let keyboardExample: UIImage = {
+    guard let source = UIImage(named: "KeyboardSwitchExample")?.cgImage else { return UIImage() }
+    let h = min(source.height, Int(Double(source.width) / 1.34))
+    let area = CGRect(x: 0, y: source.height - h, width: source.width, height: h)
+    return UIImage(cgImage: source.cropping(to: area) ?? source)
+  }()
+
   private var switchIllustration: some View {
     VStack(alignment: .leading, spacing: 8) {
       Text("① 长按左下角的地球键，直到列表出现").font(.headline)
       GeometryReader { geometry in
-        Image("KeyboardSwitchExample").resizable()
-          .frame(width: geometry.size.width, height: geometry.size.width * 2622 / 1206)
-          .frame(height: geometry.size.height, alignment: .bottom).clipped()
+        Image(uiImage: Self.keyboardExample).resizable()
+          .frame(width: geometry.size.width, height: geometry.size.height)
           .overlay(alignment: .bottomLeading) {
             Circle().stroke(Color.pink, lineWidth: 3)
               .frame(width: 42, height: 42)
@@ -151,8 +139,7 @@ struct KeyboardSetupScreen: View {
 
   private var settingsLink: some View {
     Button("打开系统设置") {
-      tryingKeyboard = false
-      guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
       UIApplication.shared.open(url) { opened in
         if !opened { issue = "请手动打开「设置 → 通用 → 键盘 → 键盘」。" }
       }
@@ -161,16 +148,58 @@ struct KeyboardSetupScreen: View {
   }
 
   private func changeStep(_ next: Int) {
-    tryingKeyboard = false
     issue = ""
     step = next
     savedStep = next
   }
 
   private func openAI(_ page: Page) {
-    tryingKeyboard = false
     savedStep = 4
     model.dialog = nil
     model.openKeyboardAISetupPage(page)
+  }
+}
+
+private struct GuideTrialField: UIViewRepresentable {
+  let focusRequest: Int
+
+  final class Field: UITextField, UITextFieldDelegate {
+    var handledRequest = 0
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+      textField.resignFirstResponder()
+      return true
+    }
+    func textFieldDidBeginEditing(_ textField: UITextField) { layer.borderWidth = 2 }
+    func textFieldDidEndEditing(_ textField: UITextField) { layer.borderWidth = 1 }
+  }
+
+  func makeUIView(context: Context) -> Field {
+    let field = Field(frame: .zero)
+    field.handledRequest = focusRequest
+    field.delegate = field
+    field.accessibilityIdentifier = "keyboardSetupTrialInput"
+    field.placeholder = "试着输入「你好」"
+    field.autocorrectionType = .no
+    field.autocapitalizationType = .none
+    field.returnKeyType = .done
+    field.tintColor = UIColor(LA.accent)
+    field.backgroundColor = UIColor(LA.accent).withAlphaComponent(0.06)
+    field.layer.cornerRadius = 16
+    field.layer.borderColor = UIColor(LA.accent).withAlphaComponent(0.45).cgColor
+    field.layer.borderWidth = 1
+    let icon = UIImageView(image: UIImage(systemName: "keyboard"))
+    icon.frame = CGRect(x: 0, y: 0, width: 52, height: 40)
+    icon.contentMode = .center
+    icon.isUserInteractionEnabled = false
+    field.leftView = icon
+    field.leftViewMode = .always
+    field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    return field
+  }
+
+  func updateUIView(_ field: Field, context: Context) {
+    guard field.handledRequest != focusRequest else { return }
+    field.handledRequest = focusRequest
+    field.becomeFirstResponder()
   }
 }
