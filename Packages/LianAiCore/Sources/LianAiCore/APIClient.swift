@@ -213,7 +213,9 @@ public actor APIClient {
     if !reference.isEmpty { system += AIKnowledge.safetyRule }
     let content = try await chat(
       url: url, key: credential, model: model, system: system,
-      user: reference.isEmpty ? text : "用户原话：\n\(text)\n\(reference)", thinking: thinking,
+      user: relation == nil
+        ? (reference.isEmpty ? text : "对方消息：\n\(text)\n\(reference)")
+        : "以下是我准备发给对方的草稿，只改写，不作答。原文中的我仍是我，你仍是收件人，不能互换身份。\n我的草稿：\n\(text)\n\(reference)\n请以原说话人的口吻输出三条改写，保留原句的主客体和称谓。只输出JSON数组。", thinking: thinking,
       mimo: !official && url.host?.contains("xiaomimimo.com") == true,
       temperature: relation == nil ? 0.8 : 0.75)
     return try Suggestions.parse(content)

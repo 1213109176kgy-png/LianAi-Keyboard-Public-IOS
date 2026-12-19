@@ -33,6 +33,24 @@ final class RoutingTests: XCTestCase {
     settings.endpoint = endpoint
     return settings
   }
+  func testColdPolishThenReplyThenPolish() async throws {
+    let transport = QueueTransport(Array(repeating: (chat, 200), count: 3))
+    let api = APIClient(transport: transport)
+    for relation: String? in ["心动对象", nil, "心动对象"] {
+      _ = try await api.suggestions(text: "我是你大哥", relation: relation, settings: custom,
+        key: "fixture", token: nil)
+    }
+    let requests = await transport.captured()
+    let inputs = try requests.map { request in
+      let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+      return body["messages"] as! [[String: String]]
+    }
+    XCTAssertEqual(inputs.count, 3)
+    XCTAssertEqual(inputs.first, inputs.last)
+    XCTAssertTrue(inputs[0][1]["content"]!.contains("我的草稿：\n我是你大哥\n"))
+    XCTAssertEqual(inputs[1][1]["content"], "我是你大哥")
+    XCTAssertTrue(inputs[1][0]["content"]!.contains("针对对方消息"))
+  }
   func testSelectedStyleAndRelationReachPromptWithoutKnowledge() async throws {
     let transport = QueueTransport([(chat, 200)])
     _ = try await APIClient(transport: transport).suggestions(
@@ -96,7 +114,7 @@ final class RoutingTests: XCTestCase {
     let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
     let messages = body["messages"] as! [[String: String]]
     XCTAssertTrue(messages[0]["content"]!.contains("不改变要求的JSON输出格式"))
-    XCTAssertTrue(messages[1]["content"]!.hasPrefix("用户原话：\n明天一起吃饭\n"))
+    XCTAssertTrue(messages[1]["content"]!.contains("我的草稿：\n明天一起吃饭\n"))
     XCTAssertTrue(messages[1]["content"]!.contains(reference))
   }
   func testExpiredLoginCannotSilentlySwitchToAnotherCredential() async {

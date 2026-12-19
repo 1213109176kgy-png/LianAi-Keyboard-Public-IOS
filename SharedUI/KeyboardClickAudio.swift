@@ -31,7 +31,7 @@ nonisolated final class KeyboardClickAudio: @unchecked Sendable {
   private let queue = DispatchQueue(label: "com.lianai.keyboard.click-audio", qos: .userInteractive)
   private let makePlayback: @Sendable () -> (any KeyboardClickPlayback)?
   private var playback: (any KeyboardClickPlayback)?
-  private var attempted = false
+  private var retryAfter: TimeInterval = 0
   init(url: URL) { makePlayback = { FileKeyboardClickPlayback(url: url) } }
   init(makePlayback: @escaping @Sendable () -> (any KeyboardClickPlayback)?) {
     self.makePlayback = makePlayback
@@ -45,16 +45,17 @@ nonisolated final class KeyboardClickAudio: @unchecked Sendable {
       prepareIfNeeded()
       guard ProcessInfo.processInfo.systemUptime - requested < 0.08 else { return }
       if playback?.play(volume: volume) == false {
-        // Retry on the next keyboard appearance, not once per key after an
-        // audio service failure. The user's saved volume stays unchanged.
+        retryAfter = ProcessInfo.processInfo.systemUptime + 1
         playback = nil
       }
     }
   }
   private func prepareIfNeeded() {
-    guard !attempted else { return }
-    attempted = true
-    guard let candidate = makePlayback(), candidate.prepare() else { return }
+    guard playback == nil, ProcessInfo.processInfo.systemUptime >= retryAfter else { return }
+    guard let candidate = makePlayback(), candidate.prepare() else {
+      retryAfter = ProcessInfo.processInfo.systemUptime + 1
+      return
+    }
     playback = candidate
   }
 }

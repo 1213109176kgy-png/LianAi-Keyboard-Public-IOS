@@ -361,7 +361,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     if settings.haptics == "系统" { selectionFeedback.prepare() }
     else { impactFeedback?.prepare() }
-    if settings.volume > 0, hasFullAccess, clickAudio == nil,
+    if settings.volume > 0, clickAudio == nil,
       let url = Bundle.main.url(forResource: "keyboard-click", withExtension: "wav") {
       clickAudio = KeyboardClickAudio(url: url)
       clickAudio?.prepare()
@@ -1150,12 +1150,15 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       let strip = KeyboardChoiceStrip(spacing: 6)
       strip.scroll.accessibilityIdentifier = "keyboardPunctuationScroll"
       let defaults = ["，", "。", "？", "@", "！", "…", "：", "、", "～", "；", "“", "”",
-                      "（", "）", "《", "》", "—", "·", "#", "/", "-", "_", "+", "=", "%", "&", "*", "￥", ".", "?", "!"]
+                      "（", "）", "《", "》", "—", "·", "#", "/", "-", "_", "+", "=", "%", "&", "*", "￥"]
       var symbols = settings.symbols
       if symbols == Settings().symbols { symbols = defaults }
       if !symbols.contains("@") { symbols.insert("@", at: symbols.firstIndex(of: "！") ?? min(3, symbols.count)) }
       var seen = Set<String>()
-      let choices = (symbols + Array(defaults.dropFirst(5))).filter { !$0.isEmpty && seen.insert($0).inserted }
+      let aliases = [",":"，", ".":"。", "?":"？", "!":"！", ":":"：", ";":"；", "~":"～", "＠":"@"]
+      let choices = (symbols + Array(defaults.dropFirst(5))).filter {
+        !$0.isEmpty && seen.insert(aliases[$0] ?? $0).inserted
+      }
       strip.update(choices, make: { key($0, special: true) {} }) { button, index in
         let symbol = choices[index]
         button.pressed = choiceAction { [weak self] in
@@ -1204,7 +1207,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       spellingBar()
       renderingHeight += 35
     }
-    let punctuationKey = key("，。?@!") { [weak self] in
+    let punctuationKey = key("，。@") { [weak self] in
       guard let self else { return }
       flush()
       kaomoji = false

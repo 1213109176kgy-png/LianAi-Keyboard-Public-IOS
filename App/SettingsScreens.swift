@@ -408,7 +408,7 @@ struct GuideScreen: View {
       Card {
         guide("keyboard", "切换中文与英文", "顶部选择键盘，点击 ABC、「英」或「拼」切换；在键盘管理中选择 26 键或九宫格。")
         Divider()
-        guide("sliders_horizontal", "快速输入标点", "点九宫格的「，。?@!」键，左右滑动选择符号，可替换刚输入的逗号。")
+        guide("sliders_horizontal", "快速输入标点", "点九宫格的「，。@」键，左右滑动选择符号，可替换刚输入的逗号。")
         Divider()
         guide("smile", "颜文字与符号", "九宫格 ^_^ 打开颜文字条，符号共三页，Emoji 可按分类浏览。")
         Divider()

@@ -293,10 +293,14 @@ final class KeyboardTypingUITests: XCTestCase {
   func testT9PunctuationSwipeAndMention() {
     let app = openKeyboard()
     let key = app.buttons["t9Punctuation"]
+    XCTAssertEqual(key.label, "，。@")
     key.tap()
     let strip = app.scrollViews["keyboardPunctuationScroll"]
     XCTAssertTrue(strip.waitForExistence(timeout: 4))
     XCTAssertEqual((0..<5).map { strip.buttons.element(boundBy: $0).label }, ["，", "。", "？", "@", "！"])
+    let marks = strip.buttons.allElementsBoundByIndex.map(\.label)
+    XCTAssertEqual(marks.count, Set(marks).count)
+    XCTAssertTrue(Set(marks).isDisjoint(with: [".", "?", "!"]))
     capture("九宫格-快捷标点", in: app)
     strip.buttons["@"].tap()
     assertInput("@", in: app)

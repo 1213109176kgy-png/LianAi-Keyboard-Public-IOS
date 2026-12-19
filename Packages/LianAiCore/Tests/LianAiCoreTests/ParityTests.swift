@@ -37,7 +37,9 @@ final class ParityTests: XCTestCase {
       let messages = body["messages"] as! [[String: Any]]
       let system = messages[0]["content"] as! String
       XCTAssertFalse(system.contains("不会额外传入三条备选"))
-      XCTAssertEqual(messages.last?["content"] as? String, "测试")
+      let input = try XCTUnwrap(messages.last?["content"] as? String)
+      if relation == nil { XCTAssertEqual(input, "测试") }
+      else { XCTAssertTrue(input.contains("我的草稿：\n测试\n")) }
       XCTAssertTrue(system.contains("用户选择的话术风格：温柔"))
       if relation == nil {
         XCTAssertTrue(system.hasPrefix(settings.replyPrompt))

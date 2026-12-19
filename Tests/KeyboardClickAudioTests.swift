@@ -23,6 +23,17 @@ nonisolated private final class SlowClickPlayback: KeyboardClickPlayback, @unche
 }
 @MainActor
 final class KeyboardClickAudioTests: XCTestCase {
+  func testColdStartRetriesWithoutReopeningKeyboard() async {
+    let failed = expectation(description: "initial audio unavailable")
+    let played = expectation(description: "audio recovered")
+    let backend = RecoveringPlayback(failed: failed, played: played)
+    let audio = KeyboardClickAudio(makePlayback: { backend })
+    audio.prepare()
+    await fulfillment(of: [failed], timeout: 2)
+    try? await Task.sleep(for: .milliseconds(1150))
+    audio.play(volume: 0.45)
+    await fulfillment(of: [played], timeout: 2)
+  }
   func testBlockedAudioPreparationDoesNotBlockKeyInputOrReplayExpiredClick() async {
     let started = expectation(description: "Audio preparation started off main")
     let played = expectation(description: "Only the fresh click plays")
@@ -42,5 +53,23 @@ final class KeyboardClickAudioTests: XCTestCase {
     // Give the serial queue a fresh request after discarding the stale one.
     audio.play(volume: 0.35)
     await fulfillment(of: [played], timeout: 2)
+  }
+}
+
+nonisolated private final class RecoveringPlayback: KeyboardClickPlayback, @unchecked Sendable {
+  private let failed: XCTestExpectation
+  private let played: XCTestExpectation
+  private var first = true
+  init(failed: XCTestExpectation, played: XCTestExpectation) {
+    self.failed = failed
+    self.played = played
+  }
+  func prepare() -> Bool {
+    if first { first = false; failed.fulfill(); return false }
+    return true
+  }
+  func play(volume: Float) -> Bool {
+    played.fulfill()
+    return true
   }
 }
