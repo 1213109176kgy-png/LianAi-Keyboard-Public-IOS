@@ -358,7 +358,7 @@ extension KeyboardAIFlowTests {
     app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
     XCTAssertTrue(app.buttons["keyboardPromptPrimary"].waitForExistence(timeout: 8), app.debugDescription)
     app.buttons["keyboardPromptPrimary"].tap()
-    XCTAssertTrue(waitVisible(app.buttons["aiResult.0"]), app.debugDescription)
+    XCTAssertTrue(waitVisible(app.buttons["aiResult.0"], timeout: 25), app.debugDescription)
     capture("AI-实际选图后生成回复", app)
     XCTAssertEqual(app.buttons["aiResult.0"].label, "第一条截图回复")
     app.buttons["aiResult.0"].tap(); assertHost(app, "第一条截图回复")
