@@ -118,10 +118,6 @@ case "$SUITE" in
     case "$SUITE" in
       pages) run_tests pages -only-testing:LianAiKeyboardUITests/AppFlowTests || failed=1 ;;
       knowledge)
-        container="$(xcrun simctl get_app_container "$simulator_id" com.lianai.keyboard.ios data)"
-        if [[ -n "$created_simulator" && "$created_simulator" == "$simulator_id" ]]; then
-          printf '%s' '导入的完整正文' > "$container/Documents/知识库导入验收.md"
-        fi
         run_tests knowledge -only-testing:LianAiKeyboardUITests/KnowledgeFlowTests || failed=1 ;;
       ai)
         if [[ -n "$created_simulator" && "$created_simulator" == "$simulator_id" ]]; then

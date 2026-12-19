@@ -3,9 +3,10 @@ import XCTest
 @MainActor
 final class KnowledgeFlowTests: XCTestCase {
   nonisolated override func setUpWithError() throws { continueAfterFailure = false }
-  private func launch() -> XCUIApplication {
+  private func launch(importFixture: Bool = false) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchEnvironment["LIANAI_PREVIEW_PAGE"] = "home"
+    if importFixture { app.launchEnvironment["LIANAI_IMPORT_FIXTURE"] = "1" }
     app.launch()
     XCTAssertTrue(app.buttons["知识库"].waitForExistence(timeout: 10))
     app.buttons["知识库"].tap()
@@ -94,7 +95,7 @@ final class KnowledgeFlowTests: XCTestCase {
     XCTAssertFalse(row("放弃的资料", restored).exists)
   }
   func testLocalMarkdownImportUsesRealDocumentPicker() {
-    let app = launch()
+    let app = launch(importFixture: true)
     app.buttons["knowledgeAdd"].tap(); app.buttons["导入本机文档"].tap()
     let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消", "Browse", "浏览"])).firstMatch
     XCTAssertTrue(cancel.waitForExistence(timeout: 8), app.debugDescription)

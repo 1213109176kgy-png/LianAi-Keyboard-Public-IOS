@@ -14,6 +14,12 @@ enum KeyboardUITestSupport {
     return defaults?.string(forKey: scenarioKey)
   }
   static func bootstrap() {
+    #if targetEnvironment(simulator)
+    if ProcessInfo.processInfo.environment["LIANAI_IMPORT_FIXTURE"] == "1" {
+      let file = URL.documentsDirectory.appending(path: "知识库导入验收.md")
+      try? Data("导入的完整正文".utf8).write(to: file, options: .withoutOverwriting)
+    }
+    #endif
     // Only an explicitly launched Debug typing test changes these preferences.
     // The extension reloads this shared snapshot when the host opens the field.
     if let layout = ProcessInfo.processInfo.environment["LIANAI_TYPING_UI_TEST_LAYOUT"],
