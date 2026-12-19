@@ -265,9 +265,10 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private func refreshSetupVerification() {
     let request = setupVerificationContext
     guard KeyboardSetupInputProof.isRequest(request), request != respondedToSetupRequest else { return }
-    respondedToSetupRequest = request
     Task { @MainActor [weak self] in
-      guard let self, inputActive, setupVerificationContext == request else { return }
+      guard let self, inputActive, respondedToSetupRequest != request,
+        setupVerificationContext == request else { return }
+      respondedToSetupRequest = request
       let proxy = textDocumentProxy
       let tailLength = (proxy.selectedText?.count ?? 0) + (proxy.documentContextAfterInput?.count ?? 0)
       if tailLength > 0 { proxy.adjustTextPosition(byCharacterOffset: tailLength) }

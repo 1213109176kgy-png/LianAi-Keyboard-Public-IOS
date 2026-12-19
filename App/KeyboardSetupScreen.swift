@@ -87,7 +87,8 @@ struct KeyboardSetupScreen: View {
               }
             } else if step == 2 {
               verificationDescription("如果已开启「允许完全访问」，直接点「验证」。还没开启的话，请先到系统设置中打开。")
-              LAButton(title: "验证", action: verifyAccess)
+              LAButton(title: setup.request.isEmpty ? "验证" : "正在验证完全访问…", action: verifyAccess)
+                .disabled(!setup.request.isEmpty)
                 .accessibilityIdentifier("keyboardSetupActivate")
               backLink("前往系统设置", action: openSettings)
                 .accessibilityIdentifier("keyboardSetupSettings")
@@ -128,6 +129,7 @@ struct KeyboardSetupScreen: View {
       }
       guard setup.request == request else { return }
       if step == 2 {
+        if setup.retryPermissionCheck(ifPending: request) { return }
         setup.cancelVerification()
         issue = "暂时无法验证完全访问。请检查系统设置后再验证。"
       } else {

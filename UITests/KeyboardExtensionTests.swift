@@ -145,7 +145,11 @@ final class KeyboardExtensionTests: XCTestCase {
     app.buttons["t9Key.4"].tap()
     let ni = app.scrollViews["keyboardCandidateScroll"].buttons["你"]
     XCTAssertTrue(ni.waitForExistence(timeout: 5))
-    capture("系统键盘-横屏九键", app)
+    // Cropping the app frame in rotated coordinates truncates the keyboard.
+    let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    landscape.name = "系统键盘-横屏九键"
+    landscape.lifetime = .keepAlways
+    add(landscape)
     ni.tap()
     app.assertTrialText(beforeEmoji + "你")
     app.buttons["⌫"].tap()

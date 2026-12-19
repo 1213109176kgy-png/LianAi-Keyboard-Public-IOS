@@ -16,7 +16,7 @@ final class KeyboardSetupCoordinator: ObservableObject {
   private let mailbox: KeyboardSetupMailbox?
   private let completedKey = "keyboard.setup.completed.v1"
   private let waitingKey = "keyboard.setup.waitingForSettings.v1"
-  private var pending: (id: UUID, check: Check)?
+  private var pending: (id: UUID, check: Check, retried: Bool)?
   private(set) var waitingForSettings = false
 
   init(defaults: UserDefaults = .standard, mailbox: KeyboardSetupMailbox? = KeyboardSetupChannel.mailbox()) {
@@ -55,9 +55,22 @@ final class KeyboardSetupCoordinator: ObservableObject {
 
   func beginVerification(_ check: Check) {
     guard !isComplete, !waitingForSettings else { return }
+    issueRequest(check, retried: false)
+  }
+
+  // iOS can leave the permission field without a connected extension on a
+  // cold launch. Recreate that field once, with a new receipt and input proof.
+  func retryPermissionCheck(ifPending original: String) -> Bool {
+    guard let pending, case .fullAccess = pending.check, !pending.retried,
+      request == original, !waitingForSettings, !isComplete else { return false }
+    issueRequest(.fullAccess, retried: true)
+    return true
+  }
+
+  private func issueRequest(_ check: Check, retried: Bool) {
     let id = UUID()
     result = nil
-    pending = (id, check)
+    pending = (id, check, retried)
     // The dedicated field also works when shared-container writes are unavailable.
     try? mailbox?.request(id)
     request = KeyboardSetupInputProof.request(id)

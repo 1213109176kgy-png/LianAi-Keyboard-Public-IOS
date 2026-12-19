@@ -139,7 +139,7 @@ final class KeyboardSetupFlowTests: XCTestCase {
   private func assertIssue(_ message: String, above button: XCUIElement, in app: XCUIApplication) {
     let error = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
       "keyboardSetupIssue", message)).firstMatch
-    XCTAssertTrue(error.waitForExistence(timeout: 12), app.debugDescription)
+    XCTAssertTrue(error.waitForExistence(timeout: 22), app.debugDescription)
     XCTAssertTrue(button.waitForExistence(timeout: 5), app.debugDescription)
     XCTAssertLessThanOrEqual(error.frame.maxY, button.frame.minY)
     XCTAssertTrue(button.isHittable)
@@ -212,7 +212,7 @@ final class KeyboardSetupFlowTests: XCTestCase {
     verifyButton(app, on: "允许完全访问").tap()
     let switchStep = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
       "keyboardSetupStatus", "切换到恋爱键盘")).firstMatch
-    XCTAssertTrue(switchStep.waitForExistence(timeout: 10), app.debugDescription)
+    XCTAssertTrue(switchStep.waitForExistence(timeout: 22), app.debugDescription)
     XCTAssertFalse(app.buttons["keyboardSetupContinueToAI"].exists, "权限验证不能代替切换检查")
     XCTAssertFalse(app.staticTexts["keyboardSetupComplete"].exists)
     capture("第三步-尚未验证切换", app)
