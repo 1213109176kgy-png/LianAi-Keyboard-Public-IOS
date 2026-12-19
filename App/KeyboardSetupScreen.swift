@@ -30,15 +30,22 @@ struct KeyboardSetupScreen: View {
             instruction("这项权限有什么用", "联网 AI 等功能需要完全访问。请根据系统权限说明决定是否开启，也可以稍后设置。")
             settingsButton
           case 3:
-            instruction("先点输入框", "点下面的输入框，让键盘显示出来。")
-            TextField("点这里，试着输入「你好」", text: $trial)
-              .textFieldStyle(.roundedBorder).focused($tryingKeyboard)
-              .accessibilityIdentifier("keyboardSetupTrialInput")
-            Button("调出键盘试一试") { tryingKeyboard = true }
-              .foregroundStyle(LA.accent)
-            instruction("长按左下角的地球键", "找到键盘左下角的 🌐，长按约 1 秒，直到输入法列表出现。")
+            VStack(alignment: .leading, spacing: 10) {
+              Text("先点输入框").font(.headline)
+              HStack(spacing: 12) {
+                Image(systemName: "keyboard").font(.title3).foregroundStyle(LA.accent)
+                  .accessibilityHidden(true)
+                TextField("试着输入「你好」", text: $trial)
+                  .textFieldStyle(.plain).focused($tryingKeyboard).tint(LA.accent)
+                  .accessibilityIdentifier("keyboardSetupTrialInput")
+              }
+              .padding(.horizontal, 16).frame(minHeight: 56)
+              .background(LA.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+              .overlay(RoundedRectangle(cornerRadius: 16)
+                .stroke(LA.accent.opacity(tryingKeyboard ? 0.9 : 0.32), lineWidth: tryingKeyboard ? 2 : 1))
+              .contentShape(Rectangle()).onTapGesture { tryingKeyboard = true }
+            }
             switchIllustration
-            instruction("选择恋爱键盘", "在弹出的列表里点「恋爱键盘」，再输入「你好」试一试。也可以轻点地球键，逐个切换输入法。")
             menuIllustration
             instruction("列表里找不到？", "返回第 1 步，确认已添加「恋爱键盘」。部分键盘将切换入口放在表情键上，可尝试长按表情键。")
             if tryingKeyboard {
@@ -101,7 +108,7 @@ struct KeyboardSetupScreen: View {
 
   private var switchIllustration: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text("① 长按圈出的地球键").font(.subheadline.bold())
+      Text("① 长按左下角的地球键，直到列表出现").font(.headline)
       GeometryReader { geometry in
         Image("KeyboardSwitchExample").resizable()
           .frame(width: geometry.size.width, height: geometry.size.width * 2622 / 1206)
@@ -109,7 +116,7 @@ struct KeyboardSetupScreen: View {
           .overlay(alignment: .bottomLeading) {
             Circle().stroke(Color.pink, lineWidth: 3)
               .frame(width: 42, height: 42)
-              .offset(x: geometry.size.width * 0.075 - 21, y: -geometry.size.width * 0.065)
+              .offset(x: geometry.size.width * 0.104 - 21, y: 21 - geometry.size.width * 0.102)
           }
           .overlay(alignment: .bottomLeading) {
             Label("↙ 长按这里", systemImage: "hand.tap.fill")
@@ -119,13 +126,12 @@ struct KeyboardSetupScreen: View {
           }
       }.aspectRatio(1.15, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 16))
         .accessibilityLabel("键盘截图。左下角地球形状的按键已用粉色圆圈标出，长按此键切换输入法。")
-      Text("键盘截图示例，按键位置以你的手机为准。").font(.caption).foregroundStyle(LA.muted)
     }
   }
 
   private var menuIllustration: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text("② 在列表中点「恋爱键盘」").font(.subheadline.bold())
+      Text("② 在列表中点「恋爱键盘」").font(.headline)
       VStack(spacing: 0) {
         Text("输入法列表（示意）").font(.caption).foregroundStyle(.secondary).padding(12)
         Divider()

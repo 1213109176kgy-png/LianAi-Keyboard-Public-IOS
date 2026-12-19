@@ -107,6 +107,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private var generation = UUID()
   private var document: UUID?
   private var tracker = InsertTracker()
+  private var polishSend: (id: UUID, before: String, after: String?)?
   private var englishBuffer = ""
   private var selectedSpelling = ""
   private var spellingPrefix = ""
@@ -228,6 +229,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     refreshSetupVerification()
   }
   override func viewWillDisappear(_ animated: Bool) {
+    polishSend = nil
     respondedToSetupRequest = nil
     inputActive = false
     document = nil
@@ -256,6 +258,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     super.textDidChange(textInput)
     guard inputActive else { return }
     updateDocument()
+    refreshPolishSend()
     refreshSetupVerification()
   }
   private var setupVerificationContext: String {
@@ -279,6 +282,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private func updateDocument() {
     let identifier = currentDocument
     if document != identifier || identifier == nil {
+      polishSend = nil
       document = identifier
       let previousLayout = settings.layout
       store.reload()
@@ -308,6 +312,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     guard inputActive else { return }
     if voiceRequest != nil && voiceAnchor != voiceInsertionAnchor() { cancelVoice() }
     tracker.invalidate()
+    refreshPolishSend()
     refreshSetupVerification()
   }
   private func color(_ rgb: UInt32) -> UIColor {
@@ -511,7 +516,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   /// attached so rapid taps don't destroy their own controls and constraints.
   private func renderTyping() {
     if english { InputLexicon.prepareEnglishCompletions() }
-    let signature = "\(mode)|\(english)|\(usesNineKeys)|\(compact)|\(dark)"
+    let signature = "\(mode)|\(english)|\(usesNineKeys)|\(compact)|\(dark)|\(polishSend != nil)"
     let rebuild = typingSignature != signature || typingPrefix == nil || typingKeys == nil
     rootStack.spacing = compact ? 4 : 7
     renderingHeight = compact ? (editingLocalText ? 290 : 210) : mode == "超会说" ? 533 : 335
@@ -598,6 +603,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     row(controls, height: compact ? 30 : 38, equal: false)
   }
   private func setMode(_ name: String) {
+    polishSend = nil
     cancelVoice()
     flush()
     resetTypingControls()
@@ -633,12 +639,14 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   private var canSwitchPinyinLayout: Bool {
     ["键盘", "超会说"].contains(mode) && !english && !numberPad && symbolPage == nil && !emoji
-      && !kaomoji && !punctuation && !expanded && rime.preedit.isEmpty
+      && !kaomoji && !punctuation && !expanded && (rime.preedit.isEmpty || editingLocalText)
+      && !loading && options.isEmpty && !aiGuide && inlinePrompt == nil && aiSelection == nil
   }
   private func layoutSwitchKey() -> InputKey {
     let target = usesNineKeys ? "26键" : "九键"
     let button = key(target, special: true) { [weak self] in
       guard let self, canSwitchPinyinLayout else { return }
+      if editingLocalText { flush() }
       resetTypingControls()
       let previous = usesNineKeys
       nineKeyOverride = !previous
@@ -906,6 +914,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
   }
   private func insert(_ text: String) {
+    polishSend = nil
     if editingLocalText {
       let i = draft.index(draft.startIndex, offsetBy: min(draftCursor, draft.count))
       draft.insert(contentsOf: text, at: i)
@@ -937,6 +946,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
   }
   private func type(_ text: String) {
+    polishSend = nil
     error = ""
     kaomoji = false
     punctuation = false
@@ -977,6 +987,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     return before.isEmpty || ".!?。！？\n".contains(before.last!)
   }
   private func backspace(refreshLayout: Bool = true) {
+    polishSend = nil
     predictions = []
     punctuationInserted = false
     lastSpace = .distantPast
@@ -1111,10 +1122,13 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
   }
   private func enterKey() -> InputKey {
-    let b = key(editingLocalText ? "换行" : enterTitle, primary: true) { [weak self] in
-      self?.flush()
-      self?.insert("\n")
-      self?.render()
+    let sendPolish = canSendPolish
+    let b = key(sendPolish ? "发送" : enterTitle, primary: true) { [weak self] in
+      guard let self else { return }
+      if sendPolish { sendSelectedResult(); return }
+      flush()
+      insert("\n")
+      render()
     }
     b.accessibilityIdentifier = "keyboardEnter"
     b.holdAction = { [weak self] in
@@ -1743,7 +1757,9 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         guard let resultKnowledge, KnowledgeLibrary.shared.canUseResult(from: resultKnowledge) else {
           options = []; showError("知识库已变更，请重新生成"); return
         }
-        updateDocument(); feedback(); safeInsert(value)
+        updateDocument(); feedback()
+        guard !options.isEmpty else { return }
+        safeInsert(value, polish: polish)
         render()
       },
       retry: choiceAction { [weak self] in self?.generate() },
@@ -1751,15 +1767,29 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       selectors: loading ? nil : aiControls(includeRelation: polish))
     stack.addArrangedSubview(panel)
   }
+  private func refreshPolishSend() {
+    guard polishSend != nil, !canSendPolish else { return }
+    polishSend = nil
+    render()
+  }
+  private var canSendPolish: Bool {
+    guard editingLocalText, let pending = polishSend, currentDocument == pending.id,
+      textDocumentProxy.returnKeyType == .send, rime.preedit.isEmpty, englishBuffer.isEmpty,
+      textDocumentProxy.selectedText?.isEmpty != false else { return false }
+    return textDocumentProxy.documentContextBeforeInput == pending.before
+      && textDocumentProxy.documentContextAfterInput == pending.after
+  }
   private var canSendSelectedResult: Bool {
-    guard (mode == "帮你回" || mode == "超会说"), !loading, !options.isEmpty, let document,
+    if editingLocalText { return canSendPolish }
+    guard mode == "帮你回", !loading, !options.isEmpty, let document,
       currentDocument == document, textDocumentProxy.returnKeyType == .send else { return false }
     return tracker.replacementDeletionCount(before: textDocumentProxy.documentContextBeforeInput,
       selected: textDocumentProxy.selectedText) > 0
   }
   private func sendSelectedResult() {
-    guard canSendSelectedResult else { render(); return }
-    feedback()
+    guard canSendSelectedResult else { polishSend = nil; render(); return }
+    if !options.isEmpty { feedback() }
+    polishSend = nil
     tracker.invalidate()
     textDocumentProxy.insertText("\n")
     options = []
@@ -1786,6 +1816,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     } catch { showError("读取失败，请在 App 中检查资料") }
   }
   private func startNewPolishDraft() {
+    polishSend = nil
     guard editingLocalText else { return }
     cancelVoice()
     cancelWork()
@@ -1854,6 +1885,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }.value
   }
   private func generate() {
+    polishSend = nil
     guard hasFullAccess else {
       showAIKeyboardPermission()
       return
@@ -1944,7 +1976,8 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       }
     }
   }
-  private func safeInsert(_ text: String) {
+  private func safeInsert(_ text: String, polish: Bool = false) {
+    polishSend = nil
     guard let document, currentDocument == document else {
       showError("输入框已切换，请重新选择结果")
       return
@@ -1953,8 +1986,14 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       before: textDocumentProxy.documentContextBeforeInput, selected: textDocumentProxy.selectedText
     )
     for _ in 0..<count { textDocumentProxy.deleteBackward() }
+    let prior = textDocumentProxy.documentContextBeforeInput ?? ""
     textDocumentProxy.insertText(text)
     tracker.remember(text: text, before: textDocumentProxy.documentContextBeforeInput)
+    if polish, !text.isEmpty, textDocumentProxy.returnKeyType == .send,
+       let before = textDocumentProxy.documentContextBeforeInput,
+       !before.isEmpty, (prior + text).hasSuffix(before) {
+      polishSend = (document, before, textDocumentProxy.documentContextAfterInput)
+    }
   }
   private func showError(_ text: String) {
     error = text

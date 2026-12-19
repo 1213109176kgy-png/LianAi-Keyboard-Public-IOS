@@ -147,6 +147,9 @@ struct TrialScreen: View {
   @EnvironmentObject private var model: AppModel
   @Environment(\.scenePhase) private var phase
   @State private var text = ""
+  #if DEBUG
+  @State private var submitted = ""
+  #endif
   @FocusState private var focused: Bool
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
@@ -158,9 +161,18 @@ struct TrialScreen: View {
               .top, 12
             ).padding(.leading, 6).allowsHitTesting(false)
           }
-          TextEditor(text: $text).font(.system(size: 14)).frame(height: 190)
-            .scrollContentBackground(.hidden).focused($focused).accessibilityIdentifier(
-              "trialInput")
+          #if DEBUG
+          if ProcessInfo.processInfo.environment["LIANAI_SEND_TEST"] == "1" {
+            VStack {
+              TextField("", text: $text).submitLabel(.send).focused($focused)
+                .accessibilityIdentifier("trialInput")
+                .onSubmit { submitted = text; text = "" }
+              Text(submitted).accessibilityIdentifier("trialSubmitted")
+            }.frame(height: 190)
+          } else { trialEditor }
+          #else
+          trialEditor
+          #endif
         }.padding(10).background(LA.key, in: RoundedRectangle(cornerRadius: 16))
         LAButton(title: "试用键盘") {
           focused = false
@@ -173,6 +185,12 @@ struct TrialScreen: View {
       }
       Hint("长按系统键盘上的地球键，选择「恋爱键盘」。尚未启用时，请先到系统键盘设置添加。")
     }.onChange(of: phase) { _, phase in if phase != .active { focused = false } }
+  }
+}
+private extension TrialScreen {
+  var trialEditor: some View {
+    TextEditor(text: $text).font(.system(size: 14)).frame(height: 190)
+      .scrollContentBackground(.hidden).focused($focused).accessibilityIdentifier("trialInput")
   }
 }
 struct SettingsHub: View {

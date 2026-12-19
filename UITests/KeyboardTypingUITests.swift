@@ -10,10 +10,14 @@ final class KeyboardTypingUITests: XCTestCase {
     add(frame)
   }
   private func openKeyboard(layout: String = "九宫格拼音", customWords: Bool = false,
-                            clipboard: String? = nil) -> XCUIApplication {
+                            clipboard: String? = nil, sendTest: Bool = false) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchEnvironment["LIANAI_PREVIEW_PAGE"] = "test"
     app.launchEnvironment["LIANAI_TYPING_UI_TEST_LAYOUT"] = layout
+    if sendTest {
+      app.launchEnvironment["LIANAI_SEND_TEST"] = "1"
+      app.launchEnvironment["LIANAI_AI_UI_TEST"] = "success"
+    }
     if customWords { app.launchEnvironment["LIANAI_TYPING_UI_TEST_CUSTOM_WORDS"] = "1" }
     if let clipboard { app.launchEnvironment["LIANAI_REVIEW_SOURCE"] = clipboard }
     app.launch()
@@ -38,7 +42,7 @@ final class KeyboardTypingUITests: XCTestCase {
                     "应以26键拼音启动：\(app.debugDescription)")
       XCTAssertEqual(app.buttons["keyboardLanguageSwitch"].label, "切换到英文", "必须测试中文26键")
     }
-    assertInput("", in: app)
+    if !sendTest { assertInput("", in: app) }
     return app
   }
 
@@ -286,6 +290,28 @@ final class KeyboardTypingUITests: XCTestCase {
     assertInput("红牌", in: app)
   }
 
+  func testSuperSpeakSubmitSelectedPolishToSendField() {
+    let app = openKeyboard(sendTest: true)
+    app.buttons["keyboardMode.超会说"].tap()
+    XCTAssertEqual(app.buttons["keyboardEnter"].label, "换行")
+    type("64", in: app, nineKey: true)
+    app.scrollViews["keyboardCandidateScroll"].buttons["你"].tap()
+    app.buttons["aiDraftGenerate"].tap()
+    let consent = app.buttons["keyboardPromptPrimary"]
+    if consent.waitForExistence(timeout: 3) { consent.tap() }
+    let choice = app.buttons["aiResult.0"]
+    XCTAssertTrue(choice.waitForExistence(timeout: 10), app.debugDescription)
+    choice.tap()
+    XCTAssertEqual(app.textFields["trialInput"].value as? String, "第一条话术")
+    XCTAssertTrue(app.buttons["aiReplySend"].waitForExistence(timeout: 4))
+    app.buttons["aiResultClose"].tap()
+    XCTAssertEqual(app.buttons["keyboardEnter"].label, "发送")
+    capture("超会说-填入后发送", in: app)
+    app.buttons["keyboardEnter"].tap()
+    XCTAssertTrue(app.staticTexts["trialSubmitted"].waitForExistence(timeout: 5))
+    XCTAssertEqual(app.staticTexts["trialSubmitted"].label, "第一条话术")
+  }
+
   func testSuperSpeakEmptyDraftCaretAndLayoutSwitchPreserveDraft() {
     let app = openKeyboard()
     app.buttons["keyboardMode.超会说"].tap()
@@ -321,6 +347,7 @@ final class KeyboardTypingUITests: XCTestCase {
       type(nineKey ? "64426" : "nihao", in: app, nineKey: nineKey)
       let draft = app.staticTexts["keyboardAIDraft"]
       let spelling = app.scrollViews["keyboardSpellingScroll"]
+      XCTAssertTrue(app.buttons["keyboardLayoutSwitch"].isHittable)
       let candidates = app.scrollViews["keyboardCandidateScroll"]
       XCTAssertTrue(spelling.waitForExistence(timeout: 5))
       XCTAssertTrue(candidates.exists)
