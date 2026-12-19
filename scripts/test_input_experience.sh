@@ -126,7 +126,7 @@ case "$SUITE" in
           xcrun simctl io "$simulator_id" screenshot "$OUTPUT/Screenshot.png"
           xcrun simctl addmedia "$simulator_id" "$OUTPUT/Screenshot.png"
         fi
-        run_tests ai -only-testing:LianAiKeyboardUITests/KeyboardAIFlowTests/testFullAccessReplyAndSuperSpeakActualButtons -only-testing:LianAiKeyboardUITests/KeyboardAIFlowTests/testScreenshotSelectionActuallyGeneratesAndInsertsReply || failed=1 ;;
+        run_tests ai -only-testing:LianAiKeyboardUITests/KeyboardAIFlowTests || failed=1 ;;
     esac
     ;;
   host)
