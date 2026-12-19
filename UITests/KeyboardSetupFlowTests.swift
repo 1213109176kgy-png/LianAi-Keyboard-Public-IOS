@@ -80,6 +80,18 @@ final class KeyboardSetupFlowTests: XCTestCase {
     let attachment = XCTAttachment(screenshot: app.screenshot())
     attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
   }
+  private func verifySettingsOpened(_ settings: XCUIApplication, line: UInt = #line) {
+    let start = ProcessInfo.processInfo.systemUptime
+    let opened = settings.wait(for: .runningForeground, timeout: 20)
+    print("SETTINGS_FOREGROUND wait_seconds=\(ProcessInfo.processInfo.systemUptime - start) opened=\(opened)")
+    if !opened {
+      let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+      screen.name = "未能进入系统设置"
+      screen.lifetime = .keepAlways
+      add(screen)
+    }
+    XCTAssertTrue(opened, "系统设置未成为前台应用", line: line)
+  }
   private func chooseKeyboard(_ app: XCUIApplication, until destination: XCUIElement) {
     let keyboard = app.buttons["keyboardMode.键盘"]
     if destination.exists || (keyboard.waitForExistence(timeout: 3) && keyboard.isHittable) { return }
@@ -123,7 +135,7 @@ final class KeyboardSetupFlowTests: XCTestCase {
     XCTAssertEqual(add.label, "去添加恋爱键盘")
     let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
     add.tap()
-    XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
+    verifySettingsOpened(settings)
     app.activate()
     _ = verifyButton(app, on: "添加恋爱键盘")
     XCTAssertTrue(add.exists)
@@ -132,7 +144,7 @@ final class KeyboardSetupFlowTests: XCTestCase {
     let homeAdd = app.buttons["homeAddKeyboard"]
     if !homeAdd.isHittable { app.swipeUp() }
     homeAdd.tap()
-    XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
+    verifySettingsOpened(settings)
     app.activate()
     _ = verifyButton(app, on: "添加恋爱键盘")
     XCTAssertTrue(add.exists)
@@ -149,7 +161,7 @@ final class KeyboardSetupFlowTests: XCTestCase {
     XCTAssertTrue(app.buttons["keyboardSetupSettings"].waitForExistence(timeout: 12))
     app.buttons["keyboardSetupSettings"].tap()
     let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
-    XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
+    verifySettingsOpened(settings)
     app.activate()
     let verifyAddition = verifyButton(app, on: "添加恋爱键盘")
     verifyAddition.tap()
@@ -159,7 +171,7 @@ final class KeyboardSetupFlowTests: XCTestCase {
     XCTAssertFalse(app.staticTexts["keyboardSetupComplete"].exists)
     capture("返回未启用-保持未完成", app)
     app.buttons["keyboardSetupSettings"].tap()
-    XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
+    verifySettingsOpened(settings)
     let access = KeyboardTestSettings.accessSwitch(settings)
     XCTAssertEqual(access.value as? String, "0", "全新模拟器应尚未授予完全访问")
     capture("系统设置-已添加且未开完全访问", settings)
@@ -174,7 +186,7 @@ final class KeyboardSetupFlowTests: XCTestCase {
     assertIssue("「允许完全访问」还未开启。请在系统设置中打开后再验证。", above: verifyAccess, in: app)
     XCTAssertEqual(app.staticTexts["keyboardSetupStatus"].label, "允许完全访问")
     app.buttons["keyboardSetupSettings"].tap()
-    XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
+    verifySettingsOpened(settings)
     let permission = KeyboardTestSettings.accessSwitch(settings)
     KeyboardTestSettings.grantAccess(permission, in: settings)
     // Relaunch also verifies recovery if the containing app was terminated while

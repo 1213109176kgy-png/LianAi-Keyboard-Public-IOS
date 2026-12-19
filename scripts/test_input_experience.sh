@@ -83,7 +83,9 @@ if [[ ! "$simulator_id" =~ ^[0-9A-Fa-f-]{36}$ ]]; then
 fi
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
 cat "$OUTPUT/environment.json"
-# xcodebuild starts the chosen simulator as part of the test action.
+# Wait for the system UI and its launch services before XCTest starts the app.
+# A cold boot during XCUIApplication.launch() can consume its entire timeout.
+xcrun simctl bootstatus "$simulator_id" -b | tee "$OUTPUT/simulator-boot.log"
 printf 'suite\tstatus\n' > "$OUTPUT/status.tsv"
 
 run_tests() {
