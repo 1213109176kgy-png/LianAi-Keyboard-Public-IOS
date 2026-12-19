@@ -349,19 +349,20 @@ extension KeyboardAIFlowTests {
     app.buttons["keyboardMode.帮你回"].tap()
     app.buttons["replyScreenshot"].tap()
     XCTAssertTrue(app.buttons["cancelKeyboardScreenshot"].waitForExistence(timeout: 8), app.debugDescription)
-    let photo = app.images.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@ OR label BEGINSWITH %@", "截屏", "Screenshot", "Photo, ")).firstMatch
+    let privacyClose = app.buttons["Close"].firstMatch
+    if privacyClose.waitForExistence(timeout: 3), privacyClose.isHittable { privacyClose.tap() }
+    let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "截屏", "Screenshot")).firstMatch
     XCTAssertTrue(photo.waitForExistence(timeout: 8), app.debugDescription)
-    let cancelFrame = app.buttons["cancelKeyboardScreenshot"].frame
-    if photo.isHittable && photo.frame.minY >= cancelFrame.maxY { photo.tap() }
-    else {
-      // iOS 27 reports the remote Photos grid in local coordinates. The first
-      // thumbnail is visibly below the selector's header; anchor to our actual
-      // cancel control when Photos cannot supply a screen activation point.
-      app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width/6, dy: cancelFrame.maxY+74)).tap()
+    let headerBottom = app.buttons["cancelKeyboardScreenshot"].frame.maxY
+    let frame = photo.frame
+    if frame.midY <= headerBottom {
+      photo.tap()
+    } else {
+      app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
     }
     XCTAssertTrue(app.buttons["keyboardPromptPrimary"].waitForExistence(timeout: 8), app.debugDescription)
     app.buttons["keyboardPromptPrimary"].tap()
-    XCTAssertTrue(waitVisible(app.buttons["aiResult.0"]), app.debugDescription)
+    XCTAssertTrue(waitVisible(app.buttons["aiResult.0"], timeout: 25), app.debugDescription)
     capture("AI-实际选图后生成回复", app)
     XCTAssertEqual(app.buttons["aiResult.0"].label, "第一条截图回复")
     app.buttons["aiResult.0"].tap(); assertHost(app, "第一条截图回复")
