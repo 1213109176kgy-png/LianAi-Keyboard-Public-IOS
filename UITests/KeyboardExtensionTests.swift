@@ -51,31 +51,26 @@ final class KeyboardExtensionTests: XCTestCase {
     app.buttons["试用键盘"].tap()
     let welcome = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
     if welcome.waitForExistence(timeout: 2) { welcome.tap() }
-    let visible = NSPredicate(format: "exists == true AND hittable == true")
-    if XCTWaiter.wait(
-      for: [XCTNSPredicateExpectation(predicate: visible, object: app.buttons["帮你回"])], timeout: 3)
-      != .completed
-    {
+    let nineKey = app.buttons["t9Key.6"]
+    if !nineKey.waitForExistence(timeout: 4) {
       let next = app.buttons.matching(
         NSPredicate(format: "label IN %@", ["Next keyboard", "下一个键盘", "下一键盘"])
       ).firstMatch
-      if next.exists { next.press(forDuration: 1) }
+      if next.waitForExistence(timeout: 5), !nineKey.exists { next.press(forDuration: 1) }
       let choice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "恋爱键盘"))
         .firstMatch
-      if choice.exists { choice.tap() }
+      if !nineKey.exists, choice.waitForExistence(timeout: 5), choice.isHittable { choice.tap() }
     }
-    XCTAssertEqual(
-      XCTWaiter.wait(
-        for: [XCTNSPredicateExpectation(predicate: visible, object: app.buttons["MNO"])],
-        timeout: 10), .completed, app.debugDescription)
-    app.buttons["MNO"].tap()
-    app.buttons["GHI"].tap()
+    XCTAssertTrue(nineKey.waitForExistence(timeout: 25), app.debugDescription)
+    XCTAssertTrue(nineKey.isHittable)
+    nineKey.tap()
+    app.buttons["t9Key.4"].tap()
     XCTAssertTrue(app.buttons["你"].waitForExistence(timeout: 5))
     assertCandidateTextIsReadable(app.buttons["你"])
     capture("系统键盘-九键拼音与候选", app)
     app.buttons["你"].tap()
     XCTAssertTrue(input.waitForExistence(timeout: 3))
-    XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "你"), object: input)], timeout: 5), .completed, app.debugDescription)
+    app.assertTrialText("你")
     capture("系统键盘-九键中文上屏", app)
     app.buttons["keyboardLanguageSwitch"].tap()
     for letter in ["h", "e", "l", "l"] { app.buttons[letter].tap() }
@@ -106,7 +101,7 @@ final class KeyboardExtensionTests: XCTestCase {
     app.buttons["›"].tap()
     XCTAssertTrue(app.buttons["——"].waitForExistence(timeout: 3))
     app.buttons["——"].tap()
-    XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value ENDSWITH %@", "——"), object: input)], timeout: 3), .completed)
+    app.assertTrialText("你hellohi ——")
     capture("系统键盘-中文符号第三页", app)
     app.buttons["keyboardSymbolsReturn"].tap()
     app.buttons["keyboardLanguageSwitch"].tap()

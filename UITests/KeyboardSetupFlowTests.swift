@@ -59,17 +59,34 @@ enum KeyboardTestSettings {
     if permission.value as? String == "1" { return }
     let inner = permission.descendants(matching: .switch).firstMatch
     if inner.exists { inner.tap() } else { permission.tap() }
-    let confirm = NSPredicate(format: "label IN %@", ["允许", "Allow", "允许完全访问", "Allow Full Access"])
+    // The Settings cell itself also exposes an "Allow Full Access" button.
+    // Never tap it to confirm a dialog: that can switch access back off.
+    let confirm = NSPredicate(format: "label IN %@", ["允许", "Allow"])
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-    for host in [settings, springboard] {
-      let allow = host.buttons.matching(confirm).firstMatch
-      if allow.waitForExistence(timeout: 3), allow.isHittable {
-        allow.tap()
-        break
+    let deadline = ProcessInfo.processInfo.systemUptime + 12
+    var accepted = false
+    repeat {
+      if !accepted {
+        for host in [settings, springboard] {
+          let alert = host.alerts.buttons.matching(confirm).firstMatch
+          let sheet = host.sheets.buttons.matching(confirm).firstMatch
+          // Some simulator runtimes expose the confirmation as a plain button.
+          let allow = alert.exists ? alert : sheet.exists ? sheet : host.buttons.matching(confirm).firstMatch
+          if allow.exists && allow.isHittable {
+            allow.tap()
+            accepted = true
+            break
+          }
+        }
       }
-    }
-    let granted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: permission)
-    XCTAssertEqual(XCTWaiter.wait(for: [granted], timeout: 5), .completed, settings.debugDescription)
+      if (permission.value as? String) == "1" && (accepted || !settings.alerts.firstMatch.exists) {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+        if (permission.value as? String) == "1", !settings.alerts.firstMatch.exists,
+           !springboard.alerts.firstMatch.exists { return }
+      }
+      RunLoop.current.run(until: Date().addingTimeInterval(0.12))
+    } while ProcessInfo.processInfo.systemUptime < deadline
+    XCTFail("系统未确认已开启完全访问。\n\(settings.debugDescription)")
   }
 }
 
