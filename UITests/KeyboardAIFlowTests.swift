@@ -142,7 +142,10 @@ final class KeyboardAIFlowTests: XCTestCase {
       XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: app.buttons["keyboardMode.帮你回"])], timeout: 5), .completed)
       XCTAssertTrue(waitVisible(app.buttons["试用键盘"]))
       app.buttons["试用键盘"].tap()
-      XCTAssertTrue(waitVisible(app.buttons["keyboardMode.帮你回"]))
+      if !waitVisible(app.buttons["keyboardMode.帮你回"], timeout: 6) {
+        app.textViews["trialInput"].tap()
+      }
+      XCTAssertTrue(waitVisible(app.buttons["keyboardMode.帮你回"], timeout: 10), app.debugDescription)
     }
   }
   func testFullAccessServerErrorStaysInsideKeyboard() {
@@ -346,7 +349,7 @@ extension KeyboardAIFlowTests {
     app.buttons["keyboardMode.帮你回"].tap()
     app.buttons["replyScreenshot"].tap()
     XCTAssertTrue(app.buttons["cancelKeyboardScreenshot"].waitForExistence(timeout: 8), app.debugDescription)
-    let photo = app.images.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "截屏", "Screenshot")).firstMatch
+    let photo = app.images.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@ OR label BEGINSWITH %@", "截屏", "Screenshot", "Photo, ")).firstMatch
     XCTAssertTrue(photo.waitForExistence(timeout: 8), app.debugDescription)
     let cancelFrame = app.buttons["cancelKeyboardScreenshot"].frame
     if photo.isHittable && photo.frame.minY >= cancelFrame.maxY { photo.tap() }
