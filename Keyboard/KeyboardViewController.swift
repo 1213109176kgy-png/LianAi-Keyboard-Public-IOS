@@ -1491,10 +1491,6 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       guard let self, let editor, draftEditor === editor, editingLocalText else { return }
       pasteText()
     }
-    editor.onPaste = { [weak self, weak editor] text in
-      guard let self, let editor, draftEditor === editor, editingLocalText, inputActive else { return }
-      pasteIntoEditor(text)
-    }
     editor.accessibilityIdentifier = "keyboardAIDraft"
     editor.heightAnchor.constraint(equalToConstant: compact ? 22 : 45).isActive = true
     updateDraftEditor()
@@ -1510,14 +1506,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     optimize.layer.cornerRadius = compact ? 12 : 15
     optimize.accessibilityIdentifier = "aiDraftGenerate"
     optimize.widthAnchor.constraint(equalToConstant: compact ? 58 : 68).isActive = true
-    let config = UIPasteControl.Configuration()
-    config.displayMode = .iconAndLabel
-    config.baseForegroundColor = accent
-    config.baseBackgroundColor = accent.withAlphaComponent(0.09)
-    let paste = UIPasteControl(configuration: config)
-    paste.target = editor
-    paste.accessibilityIdentifier = "draftSystemPaste"
-    let optimizeRow = UIStackView(arrangedSubviews: [paste, UIView(), optimize])
+    let optimizeRow = UIStackView(arrangedSubviews: [UIView(), optimize])
     optimizeRow.heightAnchor.constraint(equalToConstant: compact ? 24 : 30).isActive = true
     content.addArrangedSubview(optimizeRow)
     content.addArrangedSubview(aiControls(includeRelation: true))
@@ -1893,9 +1882,6 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       showError("剪贴板没有文字")
       return
     }
-    pasteIntoEditor(text)
-  }
-  private func pasteIntoEditor(_ text: String) {
     if editingLocalText { error = ""; draftFocused = true }
     flush()
     insert(text)

@@ -6,7 +6,6 @@ import UIKit
 final class KeyboardDraftView: UIView, UIEditMenuInteractionDelegate {
   let scroll = UITextView()
   let cursor = UIView()
-  var onPaste: ((String) -> Void)?
   var onMenuPaste: (() -> Void)?
   private lazy var menu = UIEditMenuInteraction(delegate: self)
   private var caret: Int?
@@ -30,7 +29,6 @@ final class KeyboardDraftView: UIView, UIEditMenuInteractionDelegate {
     cursor.isUserInteractionEnabled = false
     cursor.isHidden = true
     scroll.addSubview(cursor)
-    pasteConfiguration = UIPasteConfiguration(forAccepting: NSString.self)
     addInteraction(menu)
     addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(showMenu(_:))))
   }
@@ -43,16 +41,6 @@ final class KeyboardDraftView: UIView, UIEditMenuInteractionDelegate {
     UIMenu(children: [UIAction(title: "粘贴", image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in
       self?.onMenuPaste?()
     }])
-  }
-  override func paste(itemProviders: [NSItemProvider]) {
-    guard let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return }
-    provider.loadObject(ofClass: NSString.self) { [weak self] value, _ in
-      guard let text = value as? String, !text.isEmpty else { return }
-      Task { @MainActor [weak self] in
-        guard let self, window != nil else { return }
-        onPaste?(text)
-      }
-    }
   }
   override func didMoveToWindow() {
     super.didMoveToWindow()

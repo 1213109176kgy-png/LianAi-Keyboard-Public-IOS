@@ -20,10 +20,10 @@ struct KeyboardSetupScreen: View {
             .accessibilityIdentifier("keyboardSetupStatus")
           switch step {
           case 1:
-            settingsLink
+            settingsButton
             instruction("添加输入法", "从设置首页进入「通用 → 键盘 → 键盘」，点「添加新键盘…」，选择「恋爱键盘」。")
           case 2:
-            settingsLink
+            settingsButton
             instruction("找到恋爱键盘", "从设置首页进入「通用 → 键盘 → 键盘」，点「恋爱键盘」。")
             instruction("开启完全访问", "打开「允许完全访问」，在弹窗中点「允许」。")
           case 3:
@@ -137,13 +137,24 @@ struct KeyboardSetupScreen: View {
     }.accessibilityElement(children: .combine)
   }
 
-  private var settingsLink: some View {
-    Button("打开系统设置") {
-        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+  private var settingsButton: some View {
+    Button {
+      guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
       UIApplication.shared.open(url) { opened in
         if !opened { issue = "请手动打开「设置 → 通用 → 键盘 → 键盘」。" }
       }
-    }.buttonStyle(.plain).foregroundStyle(Color.blue).font(.headline)
+    } label: {
+      HStack(spacing: 10) {
+        Image(systemName: "gearshape.fill").accessibilityHidden(true)
+        Text("立即前往设置").font(.headline)
+        Spacer()
+        Image(systemName: "arrow.right").font(.headline).accessibilityHidden(true)
+      }
+      .foregroundStyle(Color.blue).padding(.horizontal, 16).frame(minHeight: 50)
+      .background(Color.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+      .contentShape(Rectangle())
+    }.buttonStyle(.plain)
+      .accessibilityHint("打开系统设置，返回后可继续当前步骤")
       .accessibilityIdentifier("keyboardSetupSettings")
   }
 

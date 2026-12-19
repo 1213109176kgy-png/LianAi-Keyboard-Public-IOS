@@ -423,11 +423,8 @@ final class KeyboardTypingUITests: XCTestCase {
     let app = openKeyboard(clipboard: "明天见！")
     app.buttons["keyboardMode.超会说"].tap()
     let draft = app.staticTexts["keyboardAIDraft"]
-    let paste = app.descendants(matching: .any).matching(identifier: "draftSystemPaste").firstMatch
-    XCTAssertTrue(paste.waitForExistence(timeout: 5), app.debugDescription)
-    paste.tap()
-    XCTAssertTrue(NSPredicate(format: "label == %@", "明天见！│").evaluate(with: draft)
-      || XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "明天见！│"), object: draft)], timeout: 5) == .completed)
+    app.buttons["keyboardPasteOrSpelling"].tap()
+    XCTAssertEqual(draft.label, "明天见！│")
     draft.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.18)).tap()
     XCTAssertEqual(draft.label, "│明天见！")
     draft.press(forDuration: 0.9)
