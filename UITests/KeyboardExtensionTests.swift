@@ -132,11 +132,29 @@ final class KeyboardExtensionTests: XCTestCase {
     app.buttons["⌫"].tap()
     app.assertTrialText(beforeEmoji)
     capture("系统键盘-常用表情第二页", app)
-    app.buttons["返回"].tap()
+    // Both the host navigation bar and the emoji panel have a Back button.
+    app.otherElements["keyboardContent"].buttons["返回"].tap()
+    XCTAssertTrue(app.buttons["t9Key.6"].waitForExistence(timeout: 6))
+    app.assertTrialText(beforeEmoji)
     XCUIDevice.shared.orientation = .landscapeLeft
     defer { XCUIDevice.shared.orientation = .portrait }
-    XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: visible, object: app.buttons["MNO"])], timeout: 5), .completed)
+    let rotationDeadline = ProcessInfo.processInfo.systemUptime + 10
+    let grid = app.otherElements["keyboardTypingKeys"]
+    while ProcessInfo.processInfo.systemUptime < rotationDeadline {
+      if grid.exists, grid.frame.width > grid.frame.height * 2, app.buttons["t9Key.6"].isHittable { break }
+      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    }
+    XCTAssertGreaterThan(grid.frame.width, grid.frame.height * 2, "等待横屏键区完成布局")
+    XCTAssertTrue(app.buttons["t9Key.6"].isHittable)
+    app.buttons["t9Key.6"].tap()
+    app.buttons["t9Key.4"].tap()
+    let ni = app.scrollViews["keyboardCandidateScroll"].buttons["你"]
+    XCTAssertTrue(ni.waitForExistence(timeout: 5))
     capture("系统键盘-横屏九键", app)
+    ni.tap()
+    app.assertTrialText(beforeEmoji + "你")
+    app.buttons["⌫"].tap()
+    app.assertTrialText(beforeEmoji)
   }
   private func assertCandidateTextIsReadable(_ candidate: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
     // Existence and hit testing also pass when UIKit's scroll edge effect blurs
