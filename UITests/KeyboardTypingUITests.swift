@@ -324,6 +324,117 @@ final class KeyboardTypingUITests: XCTestCase {
     assertInput(sample + first + sample, in: app)
   }
 
+  func testSessionLayoutAndLanguageSwitchesCommitOnceAndReturnFromEnglishSymbols() {
+    let app = openKeyboard()
+    app.buttons["keyboardLayoutSwitch"].tap()
+    XCTAssertFalse(app.buttons["t9Key.6"].exists)
+    XCTAssertEqual(app.buttons["keyboardLanguageSwitch"].label, "切换到英文")
+    type("nihao", in: app, nineKey: false)
+    let strip = app.scrollViews["keyboardCandidateScroll"]
+    XCTAssertTrue(strip.waitForExistence(timeout: 3))
+    let chinese = strip.buttons.element(boundBy: 0).label
+    XCTAssertFalse(chinese.isEmpty)
+    app.buttons["keyboardLanguageSwitch"].tap()
+    assertInput(chinese, in: app)
+    XCTAssertFalse(strip.exists, "切英文后旧拼音候选必须消失")
+    type("hey", in: app, nineKey: false)
+    app.buttons["符"].tap()
+    assertInput(chinese + "hey", in: app)
+    XCTAssertFalse(strip.exists)
+    XCTAssertTrue(app.buttons["keyboardSymbolsReturn"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["!"].exists, "英文应默认打开英文符号页")
+    app.buttons["!"].tap()
+    assertInput(chinese + "hey!", in: app)
+    app.buttons["keyboardSpace"].tap()
+    assertInput(chinese + "hey! ", in: app)
+    XCTAssertFalse(app.buttons["keyboardSymbolsReturn"].exists, "空格应收起符号页")
+    XCTAssertFalse(app.buttons["!"].exists)
+    XCTAssertEqual(app.buttons["keyboardLanguageSwitch"].label, "切换到拼音")
+    type("go", in: app, nineKey: false)
+    app.buttons["keyboardLanguageSwitch"].tap()
+    assertInput(chinese + "hey! go", in: app)
+    XCTAssertFalse(strip.exists)
+    app.buttons["keyboardLayoutSwitch"].tap()
+    XCTAssertTrue(app.buttons["t9Key.6"].waitForExistence(timeout: 3))
+    assertInput(chinese + "hey! go", in: app)
+  }
+
+  func testChineseSymbolsReturnToFullPinyinByButtonAndSpace() {
+    let app = openKeyboard(layout: "26键全键盘拼音")
+    type("nihao", in: app, nineKey: false)
+    let strip = app.scrollViews["keyboardCandidateScroll"]
+    XCTAssertTrue(strip.waitForExistence(timeout: 3))
+    let chinese = strip.buttons.element(boundBy: 0).label
+    XCTAssertFalse(chinese.isEmpty)
+    app.buttons["符"].tap()
+    assertInput(chinese, in: app)
+    XCTAssertFalse(strip.exists)
+    XCTAssertTrue(app.buttons["！"].waitForExistence(timeout: 3), "拼音应默认打开中文符号页")
+    app.buttons["！"].tap()
+    assertInput(chinese + "！", in: app)
+    app.buttons["keyboardSymbolsReturn"].tap()
+    XCTAssertFalse(app.buttons["keyboardSymbolsReturn"].exists)
+    XCTAssertFalse(app.buttons["！"].exists)
+    XCTAssertFalse(app.buttons["t9Key.6"].exists, "显式返回应保留26键拼音布局")
+    XCTAssertEqual(app.buttons["keyboardLanguageSwitch"].label, "切换到英文")
+    type("hao", in: app, nineKey: false)
+    XCTAssertTrue(strip.buttons["好"].waitForExistence(timeout: 3))
+    strip.buttons["好"].tap()
+    assertInput(chinese + "！好", in: app)
+    app.buttons["符"].tap()
+    app.buttons["，"].tap()
+    app.buttons["keyboardSpace"].tap()
+    assertInput(chinese + "！好， ", in: app)
+    XCTAssertFalse(app.buttons["keyboardSymbolsReturn"].exists)
+    XCTAssertFalse(app.buttons["，"].exists)
+    XCTAssertEqual(app.buttons["keyboardLanguageSwitch"].label, "切换到英文")
+    type("ma", in: app, nineKey: false)
+    XCTAssertTrue(strip.buttons["吗"].waitForExistence(timeout: 3))
+    strip.buttons["吗"].tap()
+    assertInput(chinese + "！好， 吗", in: app)
+  }
+
+  func testNumberSymbolsAndKaomojiReturnWithoutOldPanelsOrShiftState() {
+    let app = openKeyboard()
+    type("64", in: app, nineKey: true)
+    let strip = app.scrollViews["keyboardCandidateScroll"]
+    XCTAssertTrue(strip.waitForExistence(timeout: 3))
+    let chinese = strip.buttons.element(boundBy: 0).label
+    XCTAssertFalse(chinese.isEmpty)
+    app.buttons["123"].tap()
+    assertInput(chinese, in: app)
+    XCTAssertFalse(strip.exists)
+    app.buttons["7"].tap()
+    app.buttons["#@¥"].tap()
+    app.buttons["#"].tap()
+    assertInput(chinese + "7#", in: app)
+    app.buttons["keyboardSymbolsReturn"].tap()
+    XCTAssertFalse(app.buttons["keyboardSymbolsReturn"].exists)
+    XCTAssertFalse(app.buttons["#"].exists)
+    XCTAssertTrue(app.buttons["#@¥"].exists, "数字来源的符号页应先返回数字面板")
+    XCTAssertFalse(app.buttons["t9Key.6"].exists)
+    app.buttons["8"].tap()
+    app.buttons["拼音"].tap()
+    assertInput(chinese + "7#8", in: app)
+    XCTAssertTrue(app.buttons["t9Key.6"].waitForExistence(timeout: 3))
+    XCTAssertFalse(app.buttons["#@¥"].exists)
+    app.buttons["^_^"].tap()
+    XCTAssertTrue(app.buttons["QAQ"].waitForExistence(timeout: 3))
+    app.buttons["keyboardLanguageSwitch"].tap()
+    XCTAssertFalse(app.buttons["QAQ"].exists)
+    app.buttons["keyboardShift"].tap()
+    XCTAssertEqual(app.buttons["keyboardShift"].value as? String, "大写")
+    app.buttons["keyboardLanguageSwitch"].tap()
+    XCTAssertTrue(app.buttons["t9Key.6"].waitForExistence(timeout: 3))
+    XCTAssertFalse(app.buttons["QAQ"].exists, "切回九键不能恢复旧颜文字面板")
+    XCTAssertFalse(app.buttons["keyboardSymbolsReturn"].exists)
+    assertInput(chinese + "7#8", in: app)
+    app.buttons["keyboardLanguageSwitch"].tap()
+    type("hi", in: app, nineKey: false)
+    app.buttons["keyboardSpace"].tap()
+    assertInput(chinese + "7#8hi ", in: app)
+  }
+
   func testRepeatedTypingHasNoFooterGapAndKeepsGridAnchored() {
     let app = openKeyboard()
     let content = app.otherElements["keyboardContent"]
@@ -367,10 +478,7 @@ final class KeyboardTypingUITests: XCTestCase {
       XCTAssertEqual(app.buttons["keyboardSpace"].frame.maxY, space.maxY, accuracy: 1)
     }
     if app.buttons["×"].exists { app.buttons["×"].tap() }
-    // The far-left ABC changes language; the other ABC is T9 digit 2.
-    let language = app.buttons.matching(identifier: "ABC").allElementsBoundByIndex.min { $0.frame.minX < $1.frame.minX }
-    XCTAssertNotNil(language)
-    language?.tap()
+    app.buttons["keyboardLanguageSwitch"].tap()
     for letter in ["h", "e", "l", "l", "o"] {
       keys.buttons.matching(NSPredicate(format: "label ==[c] %@", letter)).firstMatch.tap()
     }

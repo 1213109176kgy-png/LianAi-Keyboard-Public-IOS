@@ -32,6 +32,11 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private var renderingHeight: CGFloat = 0
   private var mode = "键盘"
   private var english = false
+  // The quick switch affects this keyboard session only. Settings remains
+  // the default for a new session, including without Full Access.
+  private var nineKeyOverride: Bool?
+  private var usesNineKeys: Bool { nineKeyOverride ?? (settings.layout == "九宫格拼音") }
+  private weak var shiftButton: InputKey?
   private var numberPad = false
   private var symbolPage: Int?
   private var emoji = false
@@ -44,6 +49,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private var punctuationContext: String?
   private var expanded = false
   private var shift = false
+  private var skipAutoCapitalization = false
   private var capsLock = false
   private var lastShift = Date.distantPast
   private var lastSpace = Date.distantPast
@@ -116,7 +122,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   private var compact: Bool { traitCollection.verticalSizeClass == .compact }
   private var primaryRowHeight: CGFloat {
-    compact ? 28 : !english && settings.layout == "九宫格拼音" ? 52 : 40
+    compact ? 28 : !english && usesNineKeys ? 52 : 40
   }
   private var dark: Bool {
     settings.theme == "暗黑模式"
@@ -187,7 +193,8 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     predictionLearning = (learningDefaults.data(forKey: "predictionLearningV2").flatMap {
       try? JSONDecoder().decode([PredictionLearning].self, from: $0)
     }) ?? []
-    rime.start(nineKey: settings.layout == "九宫格拼音")
+    nineKeyOverride = nil
+    rime.start(nineKey: usesNineKeys)
     clickAudio = nil
     prepareFeedback()
     mode =
@@ -200,11 +207,8 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     defaultsForLayout.set(settings.layout, forKey: "lastAppliedPinyinLayout")
     english = !layoutChanged && (settings.startup == "默认（上次使用的模式）"
       ? defaultsForLayout.bool(forKey: "lastEnglish") : settings.startup == "英文")
-    numberPad = false
-    symbolPage = nil
-    emoji = false
-    punctuation = false
-    expanded = false
+    englishBuffer = ""
+    resetTypingControls()
     error = rime.error
     render()
   }
@@ -275,22 +279,21 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       if layoutChanged {
         UserDefaults.standard.set(settings.layout, forKey: "lastAppliedPinyinLayout")
         english = false
-        numberPad = false
-        symbolPage = nil
-        emoji = false
-        punctuation = false
-        rime.start(nineKey: settings.layout == "九宫格拼音")
+        nineKeyOverride = nil
+        rime.start(nineKey: usesNineKeys)
       }
       cancelVoice()
       inlinePrompt = nil
       tracker.invalidate()
       rime.clear()
       englishBuffer = ""
-      predictions = []
+      let needsRefresh = layoutChanged || candidateStrip != nil || !predictions.isEmpty || shift || capsLock
+        || emoji || symbolPage != nil || numberPad || punctuation || kaomoji || expanded
+      resetTypingControls()
       predictionTokens = []
       cancelWork()
       options = []
-      if layoutChanged { render() }
+      if needsRefresh { render() }
     }
   }
   override func selectionDidChange(_ textInput: (any UITextInput)?) {
@@ -456,7 +459,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       : mode == "帮你回" ? 447 : mode == "超会说" ? 533 : 335
     stack.spacing = compact ? 4 : 7
     let spellingAboveCandidates = mode == "键盘" && !english && !rime.preedit.isEmpty
-      && settings.layout == "九宫格拼音"
+      && usesNineKeys
     if spellingAboveCandidates {
       spellingBar()
       renderingHeight += 35
@@ -490,7 +493,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         symbolsKeyboard(page: symbolPage)
       } else if numberPad {
         numberKeyboard()
-      } else if english || settings.layout != "九宫格拼音" {
+      } else if english || !usesNineKeys {
         qwerty()
       } else {
         nineKey(includeSpelling: !spellingAboveCandidates)
@@ -501,7 +504,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   /// attached so rapid taps don't destroy their own controls and constraints.
   private func renderTyping() {
     if english { InputLexicon.prepareEnglishCompletions() }
-    let signature = "\(mode)|\(english)|\(settings.layout)|\(compact)|\(dark)"
+    let signature = "\(mode)|\(english)|\(usesNineKeys)|\(compact)|\(dark)"
     let rebuild = typingSignature != signature || typingPrefix == nil || typingKeys == nil
     rootStack.spacing = compact ? 4 : 7
     renderingHeight = compact ? (editingLocalText ? 290 : 210) : mode == "超会说" ? 533 : 335
@@ -517,6 +520,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     guard let prefix = typingPrefix, let keys = typingKeys else { return }
     if !rebuild && english {
       let uppercase = shouldUppercase()
+      updateShiftAppearance(uppercase)
       for (button, letter) in letterKeys {
         let title = uppercase ? letter.uppercased() : letter
         if button.title(for: .normal) != title { button.setTitle(title, for: .normal) }
@@ -548,7 +552,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     if spelling { renderingHeight += 35 }
     renderTarget = keys
     if rebuild {
-      if english || settings.layout != "九宫格拼音" { qwerty() }
+      if english || !usesNineKeys { qwerty() }
       else { nineKey(includeSpelling: false) }
     } else {
       renderingHeight -= compact ? 28 : 51
@@ -577,6 +581,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     tabsRow.backgroundColor = tabColor
     tabsRow.layer.cornerRadius = 20
     var controls: [UIView] = [tabsRow]
+    if canSwitchPinyinLayout { controls.append(layoutSwitchKey()) }
     let close = key("⌄") { [weak self] in self?.dismissKeyboard() }
     close.backgroundColor = tabColor
     close.tintColor = muted
@@ -588,6 +593,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private func setMode(_ name: String) {
     cancelVoice()
     flush()
+    resetTypingControls()
     cancelWork()
     options = []
     error = ""
@@ -598,6 +604,83 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     draftCursor = draft.count
     UserDefaults.standard.set(name, forKey: "lastMode")
     render()
+  }
+  private func resetTypingControls() {
+    numberPad = false
+    symbolPage = nil
+    emoji = false
+    kaomoji = false
+    punctuation = false
+    punctuationInserted = false
+    punctuationContext = nil
+    expanded = false
+    selectedSpelling = ""
+    spellingPrefix = ""
+    predictions = []
+    shift = false
+    skipAutoCapitalization = false
+    capsLock = false
+    lastShift = .distantPast
+    lastSpace = .distantPast
+  }
+  private var canSwitchPinyinLayout: Bool {
+    mode == "键盘" && !english && !numberPad && symbolPage == nil && !emoji
+      && !kaomoji && !punctuation && !expanded && rime.preedit.isEmpty
+  }
+  private func layoutSwitchKey() -> InputKey {
+    let target = usesNineKeys ? "26键" : "九键"
+    let button = key(target, special: true) { [weak self] in
+      guard let self, canSwitchPinyinLayout else { return }
+      resetTypingControls()
+      let previous = usesNineKeys
+      nineKeyOverride = !previous
+      rime.start(nineKey: usesNineKeys)
+      if !rime.ready {
+        nineKeyOverride = previous
+        rime.start(nineKey: previous)
+        error = "切换拼音布局失败，请重试"
+      }
+      render()
+    }
+    button.accessibilityIdentifier = "keyboardLayoutSwitch"
+    button.accessibilityLabel = "切换到" + target + "拼音"
+    button.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+    button.backgroundColor = tabColor
+    button.layer.cornerRadius = compact ? 15 : 19
+    button.widthAnchor.constraint(equalToConstant: 52).isActive = true
+    return button
+  }
+  private enum PanelDestination {
+    case pinyin, english, numbers, symbols, emoji, back
+  }
+  private func switchPanel(to destination: PanelDestination) {
+    let fromNumbers = numberPad
+    flush()
+    resetTypingControls()
+    switch destination {
+    case .pinyin: english = false
+    case .english: english = true
+    case .numbers: numberPad = true
+    case .symbols:
+      numberPad = fromNumbers
+      symbolPage = fromNumbers ? 1 : english ? 0 : KeyboardPalette.chineseSymbolPage
+    case .emoji:
+      numberPad = fromNumbers
+      emoji = true
+    case .back:
+      numberPad = fromNumbers
+    }
+    render()
+  }
+  private func languageKey() -> InputKey {
+    let title = english ? "拼" : usesNineKeys ? "ABC" : "英"
+    let button = key(title, special: true) { [weak self] in
+      guard let self else { return }
+      switchPanel(to: english ? .pinyin : .english)
+    }
+    button.accessibilityIdentifier = "keyboardLanguageSwitch"
+    button.accessibilityLabel = english ? "切换到拼音" : "切换到英文"
+    return button
   }
   private func candidateChoices() -> [InputCandidate] {
     var result = rime.candidates
@@ -610,7 +693,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
           ? (word.term.applyingTransform(.mandarinToLatin, reverse: false)?.applyingTransform(
             .stripDiacritics, reverse: false) ?? "") : word.hint
         let compact = code.lowercased().filter { $0.isASCII && $0.isLetter }
-        return (settings.layout == "九宫格拼音" ? Self.t9(compact) : compact).hasPrefix(raw)
+        return (usesNineKeys ? Self.t9(compact) : compact).hasPrefix(raw)
       }.prefix(8).map { InputCandidate(text: $0.term, comment: $0.hint, index: -1) }
       if !custom.isEmpty {
         var seen = Set<String>()
@@ -619,12 +702,17 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     guard !selectedSpelling.isEmpty else {
       guard !english, raw.count >= 2 else { return result }
-      let nineKey = settings.layout == "九宫格拼音"
-      var seen = Set(result.map { $0.text.lowercased() })
+      let nineKey = usesNineKeys
+      var seen = Set<String>()
       let mixed = Self.mixedEnglishWords.filter { word in
         (nineKey ? Self.t9(word.lowercased()) : word.lowercased()) == raw.lowercased()
           && seen.insert(word.lowercased()).inserted
-      }.prefix(3).map { InputCandidate(text: $0, comment: "", index: -1) }
+      }.prefix(3).map { word in
+        let custom = result.first { $0.index < 0 && $0.text.lowercased() == word.lowercased() }
+        return custom ?? InputCandidate(text: word, comment: "", index: -1)
+      }
+      let promoted = Set(mixed.map { $0.text.lowercased() })
+      if !promoted.isEmpty { result.removeAll { promoted.contains($0.text.lowercased()) } }
       result.insert(contentsOf: mixed, at: min(1, result.count))
       return result
     }
@@ -705,7 +793,10 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       self?.render()
     }
     close.widthAnchor.constraint(equalToConstant: 38).isActive = true
-    row([scroll, close], height: 42, equal: false)
+    var controls: [UIView] = [scroll]
+    if canSwitchPinyinLayout { controls.append(layoutSwitchKey()) }
+    controls.append(close)
+    row(controls, height: 42, equal: false)
   }
   private func spellingBar() {
     let strip = KeyboardChoiceStrip(spacing: 6)
@@ -716,7 +807,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private func updateSpellingStrip() {
     guard let spellingStrip else { return }
     let raw = rime.raw
-    let nineKey = settings.layout == "九宫格拼音"
+    let nineKey = usesNineKeys
     let spellingCode: (String) -> String = { nineKey ? InputLexicon.code($0) : $0 }
     if !raw.hasPrefix(spellingPrefix) { selectedSpelling = "" }
     let all = rime.candidates.map {
@@ -775,7 +866,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     scroll.delaysContentTouches = false
     scroll.showsHorizontalScrollIndicator = false
   }
-  private func choose(_ candidate: InputCandidate) {
+  private func choose(_ candidate: InputCandidate, refresh: Bool = true) {
     selectedSpelling = ""
     spellingPrefix = ""
     if candidate.index < 0 {
@@ -789,7 +880,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       apply(rime.choose(candidate.index))
     }
     expanded = false
-    render()
+    if refresh { render() }
   }
   private func apply(_ committed: String?) {
     if let committed { insert(committed) }
@@ -816,17 +907,17 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   private func flush() {
     if !englishBuffer.isEmpty {
-      let text = InputLexicon.completions(
-        englishBuffer, custom: settings.typing.map(\.term),
-        learned: learningDefaults.dictionary(forKey: "englishLearning") as? [String: Int] ?? [:]
-      ).first ?? englishBuffer
+      // A space, digit or mode change accepts the literal text. Only a tap
+      // on a completion should replace it. Avoid sorting the dictionary twice.
+      let text = englishBuffer
       englishBuffer = ""
       insert(text)
+      if !editingLocalText { textDocumentProxy.unmarkText() }
       recordEnglish(text)
     }
     if !rime.preedit.isEmpty {
       if let c = candidateChoices().first {
-        choose(c)
+        choose(c, refresh: false)
       } else {
         let raw = rime.raw
         rime.clear()
@@ -842,6 +933,8 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     predictions = []
     if english {
       let letter = shouldUppercase() ? text.uppercased() : text
+      skipAutoCapitalization = false
+      lastShift = .distantPast
       if editingLocalText {
         insert(letter)
         if shift && !capsLock { shift = false }
@@ -859,7 +952,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     if rime.ready {
       apply(rime.key(text))
-      if settings.layout == "九宫格拼音" { rime.more() }
+      if usesNineKeys { rime.more() }
     } else {
       error = rime.error.isEmpty ? "拼音引擎未就绪" : rime.error
     }
@@ -867,14 +960,22 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   private func shouldUppercase() -> Bool {
     if shift || capsLock { return true }
-    guard englishBuffer.isEmpty, settings.capitalize, !editingLocalText else { return false }
+    guard englishBuffer.isEmpty, settings.capitalize, !skipAutoCapitalization, !editingLocalText else { return false }
     let before =
       textDocumentProxy.documentContextBeforeInput?.trimmingCharacters(in: .whitespaces) ?? ""
     return before.isEmpty || ".!?。！？\n".contains(before.last!)
   }
   private func backspace(refreshLayout: Bool = true) {
+    predictions = []
+    punctuationInserted = false
+    lastSpace = .distantPast
     if !rime.preedit.isEmpty {
       let committed = rime.delete()
+      if rime.preedit.isEmpty {
+        selectedSpelling = ""
+        spellingPrefix = ""
+        expanded = false
+      }
       if rime.preedit.isEmpty && !editingLocalText {
         // unmarkText alone commits the previous marked syllable. Removing the
         // final phonetic key must first replace that marked range with empty.
@@ -912,7 +1013,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       }
       guard repeatedDocument == current else { return false }
       // Rebuilding a symbol or number panel removes the key under the finger.
-      backspace(refreshLayout: false)
+      backspace(refreshLayout: typingKeys?.window != nil)
       return true
     }
     button.holdEnded = { [weak self] _ in
@@ -922,6 +1023,9 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     return button
   }
   private func space() {
+    // Keep symbols available for runs of punctuation, then resume typing
+    // on the originating keyboard when the user enters a space.
+    if symbolPage != nil { symbolPage = nil; predictions = [] }
     if !rime.preedit.isEmpty {
       flush()
       lastSpace = .distantPast
@@ -984,7 +1088,6 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     return b
   }
   private var enterTitle: String {
-    if numberPad || !english && settings.layout == "九宫格拼音" { return "发送" }
     if editingLocalText { return "换行" }
     switch textDocumentProxy.returnKeyType ?? .default {
     case .go: return "前往"
@@ -1062,13 +1165,10 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       renderingHeight += 35
     }
     row([
-      key("123", special: true) { [weak self] in
-        self?.flush()
-        self?.numberPad = true
-        self?.render()
-      },
+      key("123", special: true) { [weak self] in self?.switchPanel(to: .numbers) },
       key("，。?!") { [weak self] in
         self?.flush()
+        self?.kaomoji = false
         self?.insert("，")
         self?.punctuationInserted = true
         self?.punctuationTime = Date()
@@ -1079,33 +1179,24 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       t9Key("DEF", digit: "3"), deleteKey(),
     ])
     row([
-      key("符", special: true) { [weak self] in
-        self?.flush()
-        self?.symbolPage = KeyboardPalette.chineseSymbolPage
-        self?.render()
-      }, t9Key("GHI", digit: "4"),
+      key("符", special: true) { [weak self] in self?.switchPanel(to: .symbols) },
+      t9Key("GHI", digit: "4"),
       t9Key("JKL", digit: "5"), t9Key("MNO", digit: "6"),
       key("^_^") { [weak self] in
+        self?.punctuation = false
+        self?.punctuationInserted = false
         self?.kaomoji.toggle()
         self?.render()
       },
     ])
     let third: [UIView] = [
-      key("ABC", special: true) { [weak self] in
-        self?.flush()
-        self?.english = true
-        self?.render()
-      }, t9Key("PQRS", digit: "7"),
+      languageKey(), t9Key("PQRS", digit: "7"),
       t9Key("TUV", digit: "8"), t9Key("WXYZ", digit: "9"),
     ]
     let paste = key("粘贴") { [weak self] in self?.pasteText() }
     paste.accessibilityIdentifier = "keyboardPasteOrSpelling"
     let fourth: [UIView] = [
-      key("☺", special: true) { [weak self] in
-        self?.flush()
-        self?.emoji = true
-        self?.render()
-      },
+      key("☺", special: true) { [weak self] in self?.switchPanel(to: .emoji) },
       paste, spaceKey(),
     ]
     var cells: [(UIView, Int, Int, Int, Int)] = []
@@ -1130,13 +1221,14 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
           button = key(value, special: ["拼音", "#@¥", "ABC", "更多"].contains(value), immediate: value.allSatisfy(\.isNumber)) { [weak self] in
             guard let self else { return }
             switch value {
-            case "拼音": numberPad = false; english = false
-            case "#@¥", "更多": symbolPage = 1
-            case "ABC": english = true; numberPad = false
-            case "☺": emoji = true
-            default: insert(value)
+            case "拼音": switchPanel(to: .pinyin)
+            case "#@¥", "更多": switchPanel(to: .symbols)
+            case "ABC": switchPanel(to: .english)
+            case "☺": switchPanel(to: .emoji)
+            default:
+              insert(value)
+              if editingLocalText { updateDraftEditor() }
             }
-            render()
           }
         }
         cells.append((button, c, r, 1, 1))
@@ -1152,6 +1244,13 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     button.titleLabel?.font = .systemFont(ofSize: 16)
     letterKeys.append((button, letter))
     return button
+  }
+  private func updateShiftAppearance(_ uppercase: Bool) {
+    guard let shiftButton else { return }
+    shiftButton.backgroundColor = uppercase ? accent : keyColor
+    shiftButton.setTitleColor(uppercase ? .white : ink, for: .normal)
+    shiftButton.setTitle(capsLock ? "⇪" : "⇧", for: .normal)
+    shiftButton.accessibilityValue = capsLock ? "大写锁定" : uppercase ? "大写" : "小写"
   }
   private func qwerty() {
     renderingHeight -= compact ? 28 : 51
@@ -1175,45 +1274,36 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
           return letterKey(s, uppercase: uppercase)
         }, widthRatio: line.count == 9 ? 0.9 : 1)
     }
-    var third: [UIView] = [
-      key(english ? "⇧" : "'词", special: true) { [weak self] in
-        guard let self else { return }
-        if english {
-          let now = Date()
-          capsLock = now.timeIntervalSince(lastShift) < 0.35
-          shift = capsLock || !shift
-          lastShift = now
-        } else {
-          type("'")
-        }
+    let modifier = key(english ? "⇧" : "'词", special: true) { [weak self] in
+      guard let self else { return }
+      if english {
+        let now = Date()
+        let wasUppercase = shouldUppercase()
+        capsLock = !capsLock && now.timeIntervalSince(lastShift) < 0.35
+        shift = capsLock || !wasUppercase
+        skipAutoCapitalization = !shift
+        lastShift = capsLock ? .distantPast : now
         render()
+      } else if !rime.raw.isEmpty && !rime.raw.hasSuffix("'") {
+        type("'")
       }
-    ]
+    }
+    if english {
+      shiftButton = modifier
+      modifier.accessibilityIdentifier = "keyboardShift"
+      updateShiftAppearance(uppercase)
+    }
+    var third: [UIView] = [modifier]
     third += "zxcvbnm".map { c in
       let s = String(c)
       return letterKey(s, uppercase: uppercase)
     }
     third.append(deleteKey())
     row(third)
-    let language = key(english ? "拼" : "英", special: true) { [weak self] in
-      self?.flush()
-      self?.english.toggle()
-      self?.render()
-    }
-    language.accessibilityIdentifier = "keyboardLanguageSwitch"
-    language.accessibilityLabel = english ? "切换到拼音" : "切换到英文"
     let bottomKeys = [
-      language,
-      key("符", special: true) { [weak self] in
-        self?.flush()
-        self?.symbolPage = self?.english == true ? 0 : KeyboardPalette.chineseSymbolPage
-        self?.render()
-      },
-      key("☺", special: true) { [weak self] in
-        self?.flush()
-        self?.emoji = true
-        self?.render()
-      },
+      languageKey(),
+      key("符", special: true) { [weak self] in self?.switchPanel(to: .symbols) },
+      key("☺", special: true) { [weak self] in self?.switchPanel(to: .emoji) },
       spaceKey(), enterKey(),
     ]
     row(bottomKeys, equal: false)
@@ -1224,17 +1314,22 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   private let symbols = KeyboardPalette.symbols
   private func symbolsKeyboard(page: Int) {
+    renderingHeight -= compact ? 28 : 51
     for line in symbols[page] {
       row(
         line.map { c in
-          return key(c) { [weak self] in self?.insert(c) }
-        })
+          return key(c) { [weak self] in
+            self?.insert(c)
+            self?.updateDraftEditor()
+          }
+        }, height: 52)
     }
+    let back = key(numberPad ? "123" : english ? "EN" : "拼", special: true) { [weak self] in
+      self?.switchPanel(to: .back)
+    }
+    back.accessibilityIdentifier = "keyboardSymbolsReturn"
     let controls = [
-      key(numberPad ? "123" : english ? "EN" : "拼", special: true) { [weak self] in
-        self?.symbolPage = nil
-        self?.render()
-      },
+      back,
       key("‹", special: true) { [weak self] in
         guard let self else { return }
         symbolPage = (page + symbols.count - 1) % symbols.count
@@ -1246,7 +1341,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         render()
       }, spaceKey(), deleteKey(), enterKey(),
     ]
-    row(controls, equal: false)
+    row(controls, height: 52, equal: false)
     let space = controls[3]
     for (index, ratio) in [(0, 0.34), (1, 0.28), (2, 0.28), (4, 0.45), (5, 0.55)] {
       controls[index].widthAnchor.constraint(equalTo: space.widthAnchor, multiplier: ratio).isActive = true
@@ -1271,15 +1366,17 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
         (0..<7).map { c in
           let i = emojiPage * 28 + r * 7 + c
           let text = i < values.count ? values[i] : ""
-          return key(text) { [weak self] in self?.insert(text) }
+          let item = key(text) { [weak self] in
+            self?.insert(text)
+            self?.updateDraftEditor()
+          }
+          item.isEnabled = !text.isEmpty
+          return item
         }, height: 38)
     }
     row(
       [
-        key("返回", special: true) { [weak self] in
-          self?.emoji = false
-          self?.render()
-        },
+        key("返回", special: true) { [weak self] in self?.switchPanel(to: .back) },
         key("‹", special: true) { [weak self] in
           self?.emojiPage = max(0, (self?.emojiPage ?? 0) - 1)
           self?.render()
