@@ -3,9 +3,24 @@ import LianAiCore
 
 @MainActor
 enum InputLexicon {
-  static let predictionBase = loadPrediction("prediction-base")
-  static let predictionEnhanced = loadPrediction("prediction-enhanced")
-  private static func loadPrediction(_ name: String) -> PredictionIndex? {
+  private(set) static var predictionBase: PredictionIndex?
+  private(set) static var predictionEnhanced: PredictionIndex?
+  private static var predictionLoad: Task<Void, Never>?
+  // Building the two indexes scans almost 195k contexts. Publish the immutable
+  // pair together, and never make the first keystroke or selection wait for it.
+  @discardableResult
+  static func preparePredictions() -> Task<Void, Never> {
+    if let predictionLoad { return predictionLoad }
+    let loading = Task.detached(priority: .utility) {
+      (loadPrediction("prediction-base"), loadPrediction("prediction-enhanced"))
+    }
+    let publish = Task { @MainActor in
+      (predictionBase, predictionEnhanced) = await loading.value
+    }
+    predictionLoad = publish
+    return publish
+  }
+  nonisolated private static func loadPrediction(_ name: String) -> PredictionIndex? {
     guard let url = Bundle.main.url(forResource: name, withExtension: "bin", subdirectory: "InputData"),
       let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
     return try? PredictionIndex(data: data)
@@ -31,7 +46,7 @@ enum InputLexicon {
     }
     return result
   }()
-  static let english: [String] = {
+  nonisolated static let english: [String] = {
     guard
       let url = Bundle.main.url(
         forResource: "en.dict", withExtension: "yaml", subdirectory: "InputData"),
@@ -48,7 +63,11 @@ enum InputLexicon {
   private static var readingCache: [ReadingKey: String] = [:]
   private static var codeCache: [String: String] = [:]
   static func prepareChineseReadings() { _ = readings }
-  static func prepareEnglishCompletions() { _ = englishIndex }
+  private static var englishPreparation: Task<Void, Never>?
+  static func prepareEnglishCompletions() {
+    guard englishPreparation == nil else { return }
+    englishPreparation = Task.detached(priority: .userInitiated) { _ = englishIndex }
+  }
   static func code(_ value: String) -> String {
     if let cached = codeCache[value] { return cached }
     let groups = ["abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"]
@@ -83,17 +102,17 @@ enum InputLexicon {
     "with", "he", "as", "you", "do", "at", "this", "is", "hello", "please", "thanks", "thank", "we",
     "will", "can", "could", "should", "would", "project", "meeting", "message", "today", "tomorrow",
   ]
-  static let phrases = [
+  nonisolated static let phrases = [
     "thank you", "please let me know", "let me know", "as soon as possible", "for your reference",
     "best regards", "good morning", "good afternoon", "happy to help", "sounds good",
     "see you soon", "talk to you later",
   ]
-  private struct EnglishIndex {
+  private struct EnglishIndex: Sendable {
     let words: [String]
     let prefixes: [String: [Int]]
     let lengths: [Int: [Int]]
   }
-  private static let englishIndex: EnglishIndex = {
+  nonisolated private static let englishIndex: EnglishIndex = {
     let words = english + phrases
     var prefixes: [String: [Int]] = [:], lengths: [Int: [Int]] = [:]
     for (index, word) in words.enumerated() {

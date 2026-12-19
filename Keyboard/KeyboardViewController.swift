@@ -190,6 +190,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       UserDefaults.standard.set(stamp, forKey: "appliedEnglishClear")
     }
     predictionTokens = []
+    if settings.predictions { InputLexicon.preparePredictions() }
     predictionLearning = (learningDefaults.data(forKey: "predictionLearningV2").flatMap {
       try? JSONDecoder().decode([PredictionLearning].self, from: $0)
     }) ?? []
@@ -693,7 +694,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
           ? (word.term.applyingTransform(.mandarinToLatin, reverse: false)?.applyingTransform(
             .stripDiacritics, reverse: false) ?? "") : word.hint
         let compact = code.lowercased().filter { $0.isASCII && $0.isLetter }
-        return (usesNineKeys ? Self.t9(compact) : compact).hasPrefix(raw)
+        return (usesNineKeys ? InputLexicon.code(compact) : compact).hasPrefix(raw)
       }.prefix(8).map { InputCandidate(text: $0.term, comment: $0.hint, index: -1) }
       if !custom.isEmpty {
         var seen = Set<String>()
@@ -702,17 +703,14 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     guard !selectedSpelling.isEmpty else {
       guard !english, raw.count >= 2 else { return result }
-      let nineKey = usesNineKeys
-      var seen = Set<String>()
-      let mixed = Self.mixedEnglishWords.filter { word in
-        (nineKey ? Self.t9(word.lowercased()) : word.lowercased()) == raw.lowercased()
-          && seen.insert(word.lowercased()).inserted
-      }.prefix(3).map { word in
+      let byCode = usesNineKeys ? Self.mixedByDigits : Self.mixedByLetters
+      guard let words = byCode[raw.lowercased()] else { return result }
+      let mixed = words.prefix(3).map { word in
         let custom = result.first { $0.index < 0 && $0.text.lowercased() == word.lowercased() }
         return custom ?? InputCandidate(text: word, comment: "", index: -1)
       }
       let promoted = Set(mixed.map { $0.text.lowercased() })
-      if !promoted.isEmpty { result.removeAll { promoted.contains($0.text.lowercased()) } }
+      result.removeAll { promoted.contains($0.text.lowercased()) }
       result.insert(contentsOf: mixed, at: min(1, result.count))
       return result
     }
@@ -755,7 +753,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       let choices = InputLexicon.completions(
         englishBuffer, custom: settings.typing.map(\.term),
         learned: learningDefaults.dictionary(forKey: "englishLearning") as? [String: Int] ?? [:])
-      candidateStrip.update(choices, make: { key($0) {} }) { button, index in
+      candidateStrip.update(choices, followFirstTail: true, make: { key($0) {} }) { button, index in
         let word = choices[index]
         button.pressed = choiceAction { [weak self] in
           self?.englishBuffer = ""
@@ -1132,13 +1130,14 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
               : textDocumentProxy.documentContextBeforeInput == punctuationContext
                 && punctuationContext?.hasSuffix("，") == true
                 && textDocumentProxy.selectedText?.isEmpty != false
-            if fresh && matching { backspace() }
+            if fresh && matching { backspace(refreshLayout: false) }
             punctuationInserted = false
             insert(s)
             punctuation = false
             render()
           }
         }, height: 31)
+      renderingHeight += (compact ? 30 : 31) + stack.spacing
     }
     if kaomoji {
       let strip = KeyboardChoiceStrip(spacing: 8)
@@ -1300,16 +1299,25 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     third.append(deleteKey())
     row(third)
+    let mark = english ? "." : "，"
+    let punctuationKey = key(mark) { [weak self] in
+      guard let self else { return }
+      flush()
+      insert(mark)
+      predictions = []
+      render()
+    }
+    punctuationKey.accessibilityIdentifier = "keyboardQuickPunctuation"
     let bottomKeys = [
       languageKey(),
       key("符", special: true) { [weak self] in self?.switchPanel(to: .symbols) },
       key("☺", special: true) { [weak self] in self?.switchPanel(to: .emoji) },
-      spaceKey(), enterKey(),
+      spaceKey(), punctuationKey, enterKey(),
     ]
     row(bottomKeys, equal: false)
     let space = bottomKeys[3]
-    for (index, weight) in [(0, 0.30), (1, 0.32), (2, 0.32), (4, 0.50)] {
-      bottomKeys[index].widthAnchor.constraint(equalTo: space.widthAnchor, multiplier: weight / 1.20).isActive = true
+    for (index, weight) in [(0, 0.31), (1, 0.31), (2, 0.31), (4, 0.31), (5, 0.48)] {
+      bottomKeys[index].widthAnchor.constraint(equalTo: space.widthAnchor, multiplier: weight).isActive = true
     }
   }
   private let symbols = KeyboardPalette.symbols
@@ -2245,6 +2253,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   private func learn(_ text: String) {
     guard settings.predictions else { return }
+    InputLexicon.preparePredictions()
     let appended = PredictionEngine.tokens(text)
     guard !appended.isEmpty else { return }
     if settings.predictionLearning {
@@ -2278,14 +2287,15 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     learningDefaults.set(learned, forKey: "englishLearning")
   }
-  private static let mixedEnglishWords = [
-    "OK", "yes", "no", "hi", "hey", "bye", "cool", "nice", "wow", "sorry", "sure", "good",
-    "love", "haha", "lol", "OMG", "BTW", "AI", "App", "iOS", "WiFi", "email",
-  ] + InputLexicon.common
+  private static let mixedEnglishWords: [String] = {
+    let words = [
+      "OK", "yes", "no", "hi", "hey", "bye", "cool", "nice", "wow", "sorry", "sure", "good",
+      "love", "haha", "lol", "OMG", "BTW", "AI", "App", "iOS", "WiFi", "email",
+    ] + InputLexicon.common
+    var seen = Set<String>()
+    return words.filter { seen.insert($0.lowercased()).inserted }
+  }()
+  private static let mixedByDigits = Dictionary(grouping: mixedEnglishWords) { InputLexicon.code($0) }
+  private static let mixedByLetters = Dictionary(grouping: mixedEnglishWords) { $0.lowercased() }
 
-  private static func t9(_ pinyin: String) -> String {
-    let groups = ["abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"]
-    return pinyin.compactMap { c in groups.firstIndex { $0.contains(c) }.map { String($0 + 2) } }
-      .joined()
-  }
 }

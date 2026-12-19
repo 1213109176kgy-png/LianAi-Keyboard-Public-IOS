@@ -3,6 +3,12 @@ import XCTest
 @MainActor
 final class KeyboardTypingUITests: XCTestCase {
   nonisolated override func setUpWithError() throws { continueAfterFailure = false }
+  private func capture(_ name: String, in app: XCUIApplication) {
+    let frame = XCTAttachment(screenshot: app.screenshot())
+    frame.name = name
+    frame.lifetime = .keepAlways
+    add(frame)
+  }
   private func openKeyboard(layout: String = "九宫格拼音", customWords: Bool = false,
                             clipboard: String? = nil) -> XCUIApplication {
     let app = XCUIApplication()
@@ -326,9 +332,11 @@ final class KeyboardTypingUITests: XCTestCase {
 
   func testSessionLayoutAndLanguageSwitchesCommitOnceAndReturnFromEnglishSymbols() {
     let app = openKeyboard()
+    capture("九键-切换入口", in: app)
     app.buttons["keyboardLayoutSwitch"].tap()
     XCTAssertFalse(app.buttons["t9Key.6"].exists)
     XCTAssertEqual(app.buttons["keyboardLanguageSwitch"].label, "切换到英文")
+    capture("26键-中文和快捷标点", in: app)
     type("nihao", in: app, nineKey: false)
     let strip = app.scrollViews["keyboardCandidateScroll"]
     XCTAssertTrue(strip.waitForExistence(timeout: 3))
@@ -343,6 +351,7 @@ final class KeyboardTypingUITests: XCTestCase {
     XCTAssertFalse(strip.exists)
     XCTAssertTrue(app.buttons["keyboardSymbolsReturn"].waitForExistence(timeout: 3))
     XCTAssertTrue(app.buttons["!"].exists, "英文应默认打开英文符号页")
+    capture("英文符号-返回原布局", in: app)
     app.buttons["!"].tap()
     assertInput(chinese + "hey!", in: app)
     app.buttons["keyboardSpace"].tap()
@@ -350,6 +359,7 @@ final class KeyboardTypingUITests: XCTestCase {
     XCTAssertFalse(app.buttons["keyboardSymbolsReturn"].exists, "空格应收起符号页")
     XCTAssertFalse(app.buttons["!"].exists)
     XCTAssertEqual(app.buttons["keyboardLanguageSwitch"].label, "切换到拼音")
+    capture("英文-空格返回键盘", in: app)
     type("go", in: app, nineKey: false)
     app.buttons["keyboardLanguageSwitch"].tap()
     assertInput(chinese + "hey! go", in: app)
@@ -386,12 +396,32 @@ final class KeyboardTypingUITests: XCTestCase {
     app.buttons["keyboardSpace"].tap()
     assertInput(chinese + "！好， ", in: app)
     XCTAssertFalse(app.buttons["keyboardSymbolsReturn"].exists)
-    XCTAssertFalse(app.buttons["，"].exists)
+    XCTAssertFalse(app.buttons["！"].exists)
+    XCTAssertEqual(app.buttons["keyboardQuickPunctuation"].label, "，")
     XCTAssertEqual(app.buttons["keyboardLanguageSwitch"].label, "切换到英文")
     type("ma", in: app, nineKey: false)
     XCTAssertTrue(strip.buttons["吗"].waitForExistence(timeout: 3))
     strip.buttons["吗"].tap()
     assertInput(chinese + "！好， 吗", in: app)
+  }
+
+  func testQuickPunctuationAcceptsChineseAndLiteralEnglishWithoutChangingLayout() {
+    let app = openKeyboard(layout: "26键全键盘拼音", customWords: true)
+    let mark = app.buttons["keyboardQuickPunctuation"]
+    type("nihao", in: app, nineKey: false)
+    XCTAssertEqual(mark.label, "，")
+    mark.tap()
+    assertInput("你好，", in: app)
+    XCTAssertFalse(app.scrollViews["keyboardCandidateScroll"].exists)
+    app.buttons["keyboardLanguageSwitch"].tap()
+    XCTAssertEqual(mark.label, ".")
+    type("he", in: app, nineKey: false)
+    mark.tap()
+    assertInput("你好，he.", in: app)
+    XCTAssertFalse(app.buttons["keyboardSymbolsReturn"].exists)
+    type("ok", in: app, nineKey: false)
+    app.buttons["keyboardSpace"].tap()
+    assertInput("你好，he.ok ", in: app)
   }
 
   func testNumberSymbolsAndKaomojiReturnWithoutOldPanelsOrShiftState() {
@@ -503,12 +533,25 @@ final class KeyboardTypingUITests: XCTestCase {
     let word = strip.buttons[longWord]
     XCTAssertTrue(word.waitForExistence(timeout: 3))
     XCTAssertGreaterThan(word.frame.width, strip.frame.width, "长候选应可横滑查看全文")
+    XCTAssertEqual(word.frame.maxX, strip.frame.maxX, accuracy: 2, "连续输入长英文应跟随原文末尾")
+    capture("长英文-原文跟随末尾", in: app)
     let initialX = word.frame.minX
-    strip.swipeLeft()
-    XCTAssertLessThan(word.frame.minX, initialX)
+    strip.swipeRight()
+    XCTAssertGreaterThan(word.frame.minX, initialX, "仍须允许手动向右滑回开头")
     assertInput(prefix + longWord, in: app)
+    keys.buttons.matching(NSPredicate(format: "label ==[c] %@", "x")).firstMatch.tap()
+    let extended = strip.buttons[longWord + "x"]
+    XCTAssertTrue(extended.waitForExistence(timeout: 3))
+    XCTAssertEqual(extended.frame.maxX, strip.frame.maxX, accuracy: 2, "继续打字应重新跟随末尾")
+    assertInput(prefix + longWord + "x", in: app)
+    strip.swipeRight()
     delete.tap()
-    assertInput(prefix + String(longWord.dropLast()), in: app)
+    assertInput(prefix + longWord, in: app)
+    XCTAssertEqual(word.frame.maxX, strip.frame.maxX, accuracy: 2, "回删应重新跟随当前原文末尾")
+    for _ in 0..<(longWord.count - 2) { delete.tap() }
+    assertInput(prefix + String(longWord.prefix(2)), in: app)
+    let short = strip.buttons[String(longWord.prefix(2))]
+    XCTAssertEqual(short.frame.minX, strip.frame.minX, accuracy: 2, "原文变短后应回到开头")
     app.buttons["keyboardLanguageSwitch"].tap()
     XCTAssertTrue(app.buttons["t9Key.6"].exists)
     let screenshot = XCTAttachment(screenshot: app.screenshot())

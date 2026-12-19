@@ -123,6 +123,77 @@ final class KeyboardTouchTests: XCTestCase {
     key.holdAction = nil
     XCTAssertTrue(key.gestureRecognizers?.contains { ($0 as? UILongPressGestureRecognizer)?.minimumPressDuration == 0.42 } != true)
   }
+  func testLongEnglishCandidateFollowsEditsWithoutInterruptingManualReview() throws {
+    for viewport: CGFloat in [240, 320] {
+      let strip = KeyboardChoiceStrip(spacing: 8)
+      strip.frame = CGRect(x: 0, y: 0, width: viewport, height: 44)
+      var output = ""
+      func update(_ text: String, suggestion: String = "other") {
+        strip.update([text, suggestion], followFirstTail: true, make: { title in
+          InputKey(title, background: .white, foreground: .black) {}
+        }) { key, index in
+          key.pressed = { output += index == 0 ? text : suggestion }
+          return index == 0 ? max(44, CGFloat(text.count) * 12) : 60
+        }
+        strip.setNeedsLayout()
+        strip.layoutIfNeeded()
+      }
+      let original = String(repeating: "wm", count: 30)
+      update(original)
+      let line = try XCTUnwrap(strip.scroll.subviews.compactMap { $0 as? UIStackView }.first)
+      let first = try XCTUnwrap(line.arrangedSubviews.first as? InputKey)
+      func assertTail(line: UInt = #line) {
+        let end = first.convert(first.bounds, to: strip.scroll).maxX
+        XCTAssertGreaterThan(first.bounds.width, viewport, line: line)
+        XCTAssertEqual(strip.scroll.contentOffset.x, end - viewport, accuracy: 1, line: line)
+      }
+      assertTail()
+      strip.scroll.setContentOffset(.zero, animated: false)
+      strip.setNeedsLayout()
+      strip.layoutIfNeeded()
+      update(original)
+      update(original, suggestion: "replacement")
+      XCTAssertEqual(strip.scroll.contentOffset.x, 0, accuracy: 1,
+                     "相同原文的重绘或其他候选更新不能打断手动回看")
+      first.sendActions(for: .touchDown)
+      XCTAssertTrue(strip.scroll.touchesShouldCancel(in: first))
+      first.sendActions(for: .touchCancel)
+      XCTAssertEqual(output, "", "回看滑动必须可取消候选触摸，不能上屏")
+      update(original + "x")
+      assertTail()
+      strip.scroll.setContentOffset(.zero, animated: false)
+      update(original)
+      assertTail()
+      update("hi")
+      XCTAssertLessThan(first.bounds.width, viewport)
+      XCTAssertEqual(strip.scroll.contentOffset.x, 0, accuracy: 1, "缩短到视口以内应恢复原点")
+      XCTAssertEqual(output, "")
+    }
+  }
+
+  func testChineseAndShortCandidatesKeepTheirExistingScrollBehavior() {
+    let strip = KeyboardChoiceStrip(spacing: 8)
+    strip.frame = CGRect(x: 0, y: 0, width: 240, height: 44)
+    func update(_ titles: [String], follow: Bool = false) {
+      strip.update(titles, followFirstTail: follow, make: { title in
+        InputKey(title, background: .white, foreground: .black) {}
+      }) { _, index in CGFloat(max(44, titles[index].count * 18)) }
+      strip.setNeedsLayout()
+      strip.layoutIfNeeded()
+    }
+    let longChinese = String(repeating: "你好", count: 20)
+    update([longChinese, "您好"])
+    XCTAssertEqual(strip.scroll.contentOffset.x, 0, accuracy: 1, "中文长候选不能自动跳到末尾")
+    strip.scroll.setContentOffset(CGPoint(x: 40, y: 0), animated: false)
+    update([longChinese, "您好"])
+    XCTAssertEqual(strip.scroll.contentOffset.x, 40, accuracy: 1)
+    update([longChinese + "吗", "您好"])
+    XCTAssertEqual(strip.scroll.contentOffset.x, 0, accuracy: 1, "中文候选改变保持原先回到开头的行为")
+    update(["hi", String(repeating: "suggestion", count: 8)], follow: true)
+    XCTAssertGreaterThan(strip.scroll.contentSize.width, strip.scroll.bounds.width)
+    XCTAssertEqual(strip.scroll.contentOffset.x, 0, accuracy: 1, "首个英文短词不跟随后方很长的补全词")
+  }
+
   func testChangingCandidatesReusesButtonsWithFreshActionsAndCanShrink() {
     let strip = KeyboardChoiceStrip(spacing: 8)
     var output = ""

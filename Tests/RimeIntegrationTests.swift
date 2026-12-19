@@ -128,7 +128,11 @@ final class RimeIntegrationTests: XCTestCase {
 }
 
 extension RimeIntegrationTests {
-  func testBundledAndroidPredictionIndexesProduceRealChineseAndEnglishSuggestions() throws {
+  func testBundledAndroidPredictionIndexesProduceRealChineseAndEnglishSuggestions() async throws {
+    let initial = InputLexicon.preparePredictions()
+    let simultaneous = InputLexicon.preparePredictions()
+    XCTAssertEqual(initial, simultaneous, "连续展开键盘不得重复读取联想词库")
+    await initial.value
     let base = try XCTUnwrap(InputLexicon.predictionBase)
     let enhanced = try XCTUnwrap(InputLexicon.predictionEnhanced)
     XCTAssertEqual(base.count, 90_217)
@@ -137,6 +141,7 @@ extension RimeIntegrationTests {
     XCTAssertFalse(values.isEmpty)
     XCTAssertLessThanOrEqual(values.count, 6)
     XCTAssertEqual(PredictionEngine.suggestions(tokens: ["good"], base: base, enhanced: enhanced, learned: []).first, "morning")
+    XCTAssertEqual(InputLexicon.preparePredictions(), initial, "再次打开应复用已加载的词库")
   }
 }
 

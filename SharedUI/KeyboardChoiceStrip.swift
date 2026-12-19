@@ -15,6 +15,8 @@ final class KeyboardChoiceStrip: UIView {
   private var buttons: [InputKey] = []
   private var widths: [NSLayoutConstraint] = []
   private var titles: [String] = []
+  private var followsFirstTail = false
+  private var revealFirstTail = false
   init(spacing: CGFloat) {
     super.init(frame: .zero)
     line.spacing = spacing
@@ -43,7 +45,25 @@ final class KeyboardChoiceStrip: UIView {
     ])
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-  func update(_ titles: [String], make: (String) -> InputKey,
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard revealFirstTail, scroll.bounds.width > 0 else { return }
+    // The stack's intrinsic widths and the scroll content size settle only
+    // after layout. Consume the request once so a user's subsequent drag, or
+    // a redraw of identical choices, cannot keep snapping back to the end.
+    scroll.layoutIfNeeded()
+    line.layoutIfNeeded()
+    revealFirstTail = false
+    guard let first = buttons.first, !first.isHidden else {
+      scroll.setContentOffset(.zero, animated: false)
+      return
+    }
+    let tail = first.convert(first.bounds, to: scroll).maxX
+    let target = first.bounds.width > scroll.bounds.width
+      ? min(max(0, tail - scroll.bounds.width), max(0, scroll.contentSize.width - scroll.bounds.width)) : 0
+    scroll.setContentOffset(CGPoint(x: target, y: 0), animated: false)
+  }
+  func update(_ titles: [String], followFirstTail: Bool = false, make: (String) -> InputKey,
               configure: (InputKey, Int) -> CGFloat) {
     for index in titles.indices {
       if index == buttons.count {
@@ -65,9 +85,19 @@ final class KeyboardChoiceStrip: UIView {
       buttons[index].isHidden = true
       buttons[index].pressed = nil
     }
-    if self.titles != titles {
-      self.titles = titles
+    let changed = self.titles != titles
+    let firstChanged = self.titles.first != titles.first
+    let followChanged = followsFirstTail != followFirstTail
+    if followFirstTail {
+      if firstChanged || followChanged {
+        revealFirstTail = true
+        setNeedsLayout()
+      }
+    } else if changed || followChanged {
+      revealFirstTail = false
       if scroll.contentOffset != .zero { scroll.setContentOffset(.zero, animated: false) }
     }
+    self.titles = titles
+    followsFirstTail = followFirstTail
   }
 }
