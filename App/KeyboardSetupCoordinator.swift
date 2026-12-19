@@ -48,6 +48,14 @@ final class KeyboardSetupCoordinator: ObservableObject {
     }
   }
 
+  // Reading the guide records acknowledgement only, never a permission receipt.
+  var hasReadReminderGuide: Bool { defaults.bool(forKey: "keyboard.setup.reminderRead.v1") }
+
+  func finishReminderGuide() {
+    cancelVerification()
+    defaults.set(true, forKey: "keyboard.setup.reminderRead.v1")
+  }
+
   func restartVerificationIfCompleted() {
     cancelVerification()
     isComplete = false

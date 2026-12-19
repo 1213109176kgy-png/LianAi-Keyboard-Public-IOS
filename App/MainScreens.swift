@@ -25,11 +25,11 @@ struct HomeScreen: View {
           model.openKeyboardSetup(openAdditionSettings: true)
         }.accessibilityIdentifier("homeAddKeyboard")
         Divider()
-        step("2", "允许完全访问", "在系统设置中开启完全访问，已开启可直接验证") {
+        step("2", "允许完全访问", "进入恋爱键盘设置，打开「允许完全访问」") {
           model.openKeyboardSetup(checkAccess: true)
         }
         Divider()
-        step("3", "切换输入法", "在输入框中长按地球键选择恋爱键盘") { model.openKeyboardSetup() }
+        step("3", "切换输入法", "看图找到左下角地球键，长按选择恋爱键盘") { model.openKeyboardSetup(reminderStep: 3) }
         Divider()
         step("4", "配置 AI 大模型", "购买套餐免配置，或填自己的模型接口") { model.navigate(.models) }
       }
