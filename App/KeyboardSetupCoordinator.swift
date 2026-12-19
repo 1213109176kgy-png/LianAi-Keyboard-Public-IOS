@@ -5,6 +5,10 @@ import UIKit
 
 @MainActor
 final class KeyboardSetupCoordinator: ObservableObject {
+  // As in RimeRuntime, avoid the synthesized main-actor deinit back-deployment
+  // path that crashes in TaskLocal::StopLookupScope on older runtimes.
+  deinit {}
+
   enum Check { case fullAccess, keyboardSwitch }
   enum Result { case accessGranted, accessDenied, switched }
 
