@@ -6,9 +6,8 @@ struct KeyboardSetupScreen: View {
   @ObservedObject var setup: KeyboardSetupCoordinator
   @AppStorage("keyboard.setup.reminderStep.v1") private var savedStep = 1
   @State private var step = 1
-  @State private var trial = ""
+  @State private var focusRequest = 0
   @State private var issue = ""
-  @FocusState private var tryingKeyboard: Bool
   private let titles = ["添加恋爱键盘", "允许完全访问", "切换到恋爱键盘", "按需开启 AI"]
 
   var body: some View {
@@ -21,55 +20,37 @@ struct KeyboardSetupScreen: View {
             .accessibilityIdentifier("keyboardSetupStatus")
           switch step {
           case 1:
-            instruction("打开系统设置", "依次进入「设置 → 通用 → 键盘 → 键盘」。")
-            instruction("添加输入法", "点「添加新键盘…」，在第三方键盘中选择「恋爱键盘」。已经添加过可以直接下一步。")
             settingsButton
+            instruction("添加输入法", "从设置首页进入「通用 → 键盘 → 键盘」，点「添加新键盘…」，选择「恋爱键盘」。")
           case 2:
-            instruction("找到恋爱键盘", "进入「设置 → 通用 → 键盘 → 键盘」，点列表中的「恋爱键盘」。")
-            instruction("打开允许完全访问", "将「允许完全访问」开关打开，再点系统弹窗里的「允许」。开关保持开启即可返回本 App。")
-            instruction("这项权限有什么用", "联网 AI 等功能需要完全访问。请根据系统权限说明决定是否开启，也可以稍后设置。")
             settingsButton
+            instruction("找到恋爱键盘", "从设置首页进入「通用 → 键盘 → 键盘」，点「恋爱键盘」。")
+            instruction("开启完全访问", "打开「允许完全访问」，在弹窗中点「允许」。")
           case 3:
             VStack(alignment: .leading, spacing: 10) {
-              Text("先点输入框").font(.headline)
-              HStack(spacing: 12) {
-                Image(systemName: "keyboard").font(.title3).foregroundStyle(LA.accent)
-                  .accessibilityHidden(true)
-                TextField("试着输入「你好」", text: $trial)
-                  .textFieldStyle(.plain).focused($tryingKeyboard).tint(LA.accent)
-                  .accessibilityIdentifier("keyboardSetupTrialInput")
-              }
-              .padding(.horizontal, 16).frame(minHeight: 56)
-              .background(LA.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
-              .overlay(RoundedRectangle(cornerRadius: 16)
-                .stroke(LA.accent.opacity(tryingKeyboard ? 0.9 : 0.32), lineWidth: tryingKeyboard ? 2 : 1))
-              .contentShape(Rectangle()).onTapGesture { tryingKeyboard = true }
+              Button("先点输入框") { focusRequest += 1 }
+                .buttonStyle(.plain).font(.headline)
+              GuideTrialField(focusRequest: focusRequest)
+                .frame(height: 56)
             }
             switchIllustration
             menuIllustration
-            instruction("列表里找不到？", "返回第 1 步，确认已添加「恋爱键盘」。部分键盘将切换入口放在表情键上，可尝试长按表情键。")
-            if tryingKeyboard {
-              Button("收起键盘，继续看步骤") { tryingKeyboard = false }.foregroundStyle(LA.accent)
-            }
           default:
-            instruction("普通打字可以直接体验", "完成前面的设置后，可使用拼音、英文、数字和符号输入。")
-            instruction("需要 AI 时再开通", "「帮你回」「超会说」可选择订阅套餐，或配置自己的大模型。现在也可以直接开始使用。")
-            LAButton(title: "查看订阅套餐") { openAI(.subscription) }
+            Text("订阅后可使用「帮你回」和「超会说」。普通打字无需订阅。")
+              .font(.subheadline).foregroundStyle(LA.muted)
+            LAButton(title: "订阅AI套餐") { openAI(.subscription) }
               .accessibilityIdentifier("keyboardSetupSubscription")
-            LAButton(title: "配置大模型", filled: false) { openAI(.models) }
-              .accessibilityIdentifier("keyboardSetupModels")
           }
           if !issue.isEmpty { Text(issue).font(.footnote).foregroundStyle(.red) }
-          Text("本页提供操作提醒，不自动检查系统设置。可随时返回或跳过。")
-            .font(.footnote).foregroundStyle(LA.muted)
-          LAButton(title: step == 4 ? "完成引导，开始使用" : "下一步") {
-            tryingKeyboard = false
-            if step == 4 { setup.finishReminderGuide(); model.dialog = nil }
-            else { changeStep(step + 1) }
-          }.accessibilityIdentifier(step == 4 ? "keyboardSetupFinish" : "keyboardSetupNext")
-          if step > 1 {
-            Button("上一步") { changeStep(step - 1) }.frame(maxWidth: .infinity)
-              .foregroundStyle(LA.accent)
+          HStack(spacing: 12) {
+            if step > 1 {
+              LAButton(title: "上一步", filled: false) { changeStep(step - 1) }
+                .frame(maxWidth: 104)
+            }
+            LAButton(title: step == 4 ? "已完成，开始使用" : "已完成，下一步") {
+              if step == 4 { setup.finishReminderGuide(); model.dialog = nil }
+              else { changeStep(step + 1) }
+            }.accessibilityIdentifier(step == 4 ? "keyboardSetupFinish" : "keyboardSetupNext")
           }
         }.padding(20).frame(maxWidth: 560).frame(maxWidth: .infinity)
       }.id(step).background(LA.background).foregroundStyle(LA.ink)
@@ -77,7 +58,7 @@ struct KeyboardSetupScreen: View {
         .navigationTitle("键盘使用引导").navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .topBarTrailing) {
-            Button("稍后设置") { tryingKeyboard = false; model.dialog = nil }
+            Button("稍后设置") { model.dialog = nil }
               .accessibilityIdentifier("keyboardSetupClose")
           }
         }
@@ -106,13 +87,19 @@ struct KeyboardSetupScreen: View {
     }
   }
 
+  private static let keyboardExample: UIImage = {
+    guard let source = UIImage(named: "KeyboardSwitchExample")?.cgImage else { return UIImage() }
+    let h = min(source.height, Int(Double(source.width) / 1.34))
+    let area = CGRect(x: 0, y: source.height - h, width: source.width, height: h)
+    return UIImage(cgImage: source.cropping(to: area) ?? source)
+  }()
+
   private var switchIllustration: some View {
     VStack(alignment: .leading, spacing: 8) {
       Text("① 长按左下角的地球键，直到列表出现").font(.headline)
       GeometryReader { geometry in
-        Image("KeyboardSwitchExample").resizable()
-          .frame(width: geometry.size.width, height: geometry.size.width * 2622 / 1206)
-          .frame(height: geometry.size.height, alignment: .bottom).clipped()
+        Image(uiImage: Self.keyboardExample).resizable()
+          .frame(width: geometry.size.width, height: geometry.size.height)
           .overlay(alignment: .bottomLeading) {
             Circle().stroke(Color.pink, lineWidth: 3)
               .frame(width: 42, height: 42)
@@ -124,7 +111,7 @@ struct KeyboardSetupScreen: View {
               .padding(9).background(Color.pink, in: Capsule())
               .offset(x: geometry.size.width * 0.19, y: -geometry.size.width * 0.12)
           }
-      }.aspectRatio(1.15, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 16))
+      }.aspectRatio(1.34, contentMode: .fit).allowsHitTesting(false).clipShape(RoundedRectangle(cornerRadius: 16))
         .accessibilityLabel("键盘截图。左下角地球形状的按键已用粉色圆圈标出，长按此键切换输入法。")
     }
   }
@@ -147,31 +134,83 @@ struct KeyboardSetupScreen: View {
         Text("English").frame(maxWidth: .infinity, alignment: .leading).padding(14)
       }.background(Color(uiColor: .secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 16))
-      Text("列表名称和顺序可能不同，找到「恋爱键盘」即可。").font(.caption).foregroundStyle(LA.muted)
     }.accessibilityElement(children: .combine)
   }
 
   private var settingsButton: some View {
-    LAButton(title: "打开系统设置") {
-      tryingKeyboard = false
+    Button {
       guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
       UIApplication.shared.open(url) { opened in
         if !opened { issue = "请手动打开「设置 → 通用 → 键盘 → 键盘」。" }
       }
-    }.accessibilityIdentifier("keyboardSetupSettings")
+    } label: {
+      HStack(spacing: 10) {
+        Image(systemName: "gearshape.fill").accessibilityHidden(true)
+        Text("立即前往设置").font(.headline)
+        Spacer()
+        Image(systemName: "arrow.right").font(.headline).accessibilityHidden(true)
+      }
+      .foregroundStyle(Color.blue).padding(.horizontal, 16).frame(minHeight: 50)
+      .background(Color.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+      .contentShape(Rectangle())
+    }.buttonStyle(.plain)
+      .accessibilityHint("打开系统设置，返回后可继续当前步骤")
+      .accessibilityIdentifier("keyboardSetupSettings")
   }
 
   private func changeStep(_ next: Int) {
-    tryingKeyboard = false
     issue = ""
     step = next
     savedStep = next
   }
 
   private func openAI(_ page: Page) {
-    tryingKeyboard = false
     savedStep = 4
     model.dialog = nil
     model.openKeyboardAISetupPage(page)
+  }
+}
+
+private struct GuideTrialField: UIViewRepresentable {
+  let focusRequest: Int
+
+  final class Field: UITextField, UITextFieldDelegate {
+    var handledRequest = 0
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+      textField.resignFirstResponder()
+      return true
+    }
+    func textFieldDidBeginEditing(_ textField: UITextField) { layer.borderWidth = 2 }
+    func textFieldDidEndEditing(_ textField: UITextField) { layer.borderWidth = 1 }
+  }
+
+  func makeUIView(context: Context) -> Field {
+    let field = Field(frame: .zero)
+    field.handledRequest = focusRequest
+    field.delegate = field
+    field.accessibilityIdentifier = "keyboardSetupTrialInput"
+    field.placeholder = "试着输入「你好」"
+    field.autocorrectionType = .no
+    field.autocapitalizationType = .none
+    field.returnKeyType = .done
+    field.tintColor = UIColor(LA.accent)
+    field.backgroundColor = UIColor(LA.accent).withAlphaComponent(0.06)
+    field.layer.cornerRadius = 16
+    field.layer.borderColor = UIColor(LA.accent).withAlphaComponent(0.45).cgColor
+    field.layer.borderWidth = 1
+    let icon = UIImageView(image: UIImage(systemName: "keyboard"))
+    icon.frame = CGRect(x: 0, y: 0, width: 52, height: 40)
+    icon.contentMode = .center
+    icon.isUserInteractionEnabled = false
+    field.leftView = icon
+    field.leftViewMode = .always
+    field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    return field
+  }
+
+  func updateUIView(_ field: Field, context: Context) {
+    guard field.handledRequest != focusRequest else { return }
+    field.handledRequest = focusRequest
+    field.becomeFirstResponder()
   }
 }
