@@ -502,7 +502,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       } else if english || !usesNineKeys {
         qwerty()
       } else {
-        nineKey(includeSpelling: !spellingAboveCandidates)
+        nineKey(includeSpelling: !spellingAboveCandidates && !editingLocalText)
       }
     }
   }
@@ -547,7 +547,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       if top == "candidates" { candidatesBar() }
       else if top == "predictions" { predictionBar() }
       else { header() }
-      if spelling && top != "candidates" { spellingBar() }
+      if spelling && top != "candidates" && !editingLocalText { spellingBar() }
       if editingLocalText { draftPanel() }
     } else {
       if spelling { updateSpellingStrip() }
@@ -809,6 +809,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private func spellingBar() {
     let strip = KeyboardChoiceStrip(spacing: 6)
     spellingStrip = strip
+    strip.scroll.accessibilityIdentifier = "keyboardSpellingScroll"
     updateSpellingStrip()
     row([strip], height: 28)
   }
@@ -1470,6 +1471,10 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     content.addArrangedSubview(aiControls(includeRelation: true))
     stack.addArrangedSubview(card)
     if !rime.preedit.isEmpty || !englishBuffer.isEmpty {
+      if !english && !rime.preedit.isEmpty {
+        spellingBar()
+        if typingPrefix == nil { renderingHeight += compact ? 32 : 35 }
+      }
       candidatesBar()
       if typingPrefix == nil { renderingHeight += compact ? 34 : 49 }
     }

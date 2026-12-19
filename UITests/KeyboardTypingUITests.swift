@@ -286,6 +286,30 @@ final class KeyboardTypingUITests: XCTestCase {
     assertInput("红牌", in: app)
   }
 
+  func testSuperSpeakSpellingSitsBelowDraftAndImmediatelyAboveCandidates() {
+    for layout in ["九宫格拼音", "26键全键盘拼音"] {
+      let nineKey = layout == "九宫格拼音"
+      let app = openKeyboard(layout: layout)
+      app.buttons["keyboardMode.超会说"].tap()
+      type(nineKey ? "64426" : "nihao", in: app, nineKey: nineKey)
+      let draft = app.staticTexts["keyboardAIDraft"]
+      let spelling = app.scrollViews["keyboardSpellingScroll"]
+      let candidates = app.scrollViews["keyboardCandidateScroll"]
+      XCTAssertTrue(spelling.waitForExistence(timeout: 5))
+      XCTAssertTrue(candidates.exists)
+      XCTAssertLessThan(draft.frame.maxY, spelling.frame.minY)
+      XCTAssertLessThanOrEqual(spelling.frame.maxY, candidates.frame.minY)
+      XCTAssertLessThan(candidates.frame.minY - spelling.frame.maxY, 15)
+      XCTAssertEqual(app.scrollViews.matching(identifier: "keyboardSpellingScroll").count, 1)
+      capture("超会说-拼音条紧贴候选-" + (nineKey ? "九键" : "26键"), in: app)
+      spelling.buttons["重输"].tap()
+      XCTAssertFalse(app.scrollViews["keyboardSpellingScroll"].exists)
+      XCTAssertFalse(app.scrollViews["keyboardCandidateScroll"].exists)
+      assertInput("", in: app)
+      app.terminate()
+    }
+  }
+
   func testMultilineDraftEditsDoNotReachTheHost() {
     let app = openKeyboard(layout: "26键全键盘拼音")
     app.buttons["keyboardLanguageSwitch"].tap()
