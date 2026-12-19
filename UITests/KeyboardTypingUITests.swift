@@ -393,6 +393,30 @@ final class KeyboardTypingUITests: XCTestCase {
     assertInput("hi ", in: app)
   }
 
+  func testSuperSpeakSystemPasteAndLongPressMenu() {
+    let app = openKeyboard(clipboard: "明天见！")
+    app.buttons["keyboardMode.超会说"].tap()
+    let draft = app.staticTexts["keyboardAIDraft"]
+    let paste = app.descendants(matching: .any).matching(identifier: "draftSystemPaste").firstMatch
+    XCTAssertTrue(paste.waitForExistence(timeout: 5), app.debugDescription)
+    paste.tap()
+    XCTAssertTrue(NSPredicate(format: "label == %@", "明天见！│").evaluate(with: draft)
+      || XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "明天见！│"), object: draft)], timeout: 5) == .completed)
+    draft.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.18)).tap()
+    XCTAssertEqual(draft.label, "│明天见！")
+    draft.press(forDuration: 0.9)
+    capture("超会说-长按粘贴", in: app)
+    let menu = app.menuItems["粘贴"]
+    if menu.waitForExistence(timeout: 2) { menu.tap() }
+    else {
+      let button = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "粘贴", "keyboardPasteOrSpelling")).firstMatch
+      XCTAssertTrue(button.waitForExistence(timeout: 4), app.debugDescription)
+      button.tap()
+    }
+    XCTAssertEqual(draft.label, "明天见！│明天见！")
+    assertInput("", in: app)
+  }
+
   func testPasteDuringCompositionAndInLocalDraft() {
     let sample = "明天见！"
     let app = openKeyboard(clipboard: sample)

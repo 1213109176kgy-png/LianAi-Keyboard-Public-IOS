@@ -228,6 +228,23 @@ final class KeyboardTouchTests: XCTestCase {
 
 @MainActor
 final class KeyboardDraftViewTests: XCTestCase {
+  func testDraftBlinkFollowsInsertionPointAndStopsWhenDetached() async throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 120))
+    let view = KeyboardDraftView(frame: window.bounds)
+    window.addSubview(view)
+    view.display("│请输入", caret: 0, color: .gray)
+    view.layoutIfNeeded()
+    XCTAssertFalse(view.cursor.isHidden)
+    let start = view.cursor.frame.minX
+    view.display("你好│", caret: 2, color: .black)
+    view.layoutIfNeeded()
+    XCTAssertGreaterThan(view.cursor.frame.minX, start)
+    if !UIAccessibility.isReduceMotionEnabled {
+      XCTAssertNotNil(view.cursor.layer.animation(forKey: "blink"))
+    }
+    view.removeFromSuperview()
+    XCTAssertNil(view.cursor.layer.animation(forKey: "blink"))
+  }
   private func point(atCharacter index: Int, in view: KeyboardDraftView) throws -> CGPoint {
     let text = view.scroll.text ?? ""
     let offset = text.prefix(index).utf16.count
