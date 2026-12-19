@@ -99,6 +99,16 @@ final class KeyboardAIFlowTests: XCTestCase {
     XCTAssertTrue(app.buttons["keyboardMode.键盘"].isHittable)
     app.buttons["keyboardPromptPrimary"].tap()
   }
+  func testColdLaunchPolishBeforeAnyReply() {
+    let app = launch("success")
+    app.buttons["keyboardMode.超会说"].tap()
+    app.buttons["t9Key.6"].tap(); app.buttons["t9Key.4"].tap(); app.buttons["你"].tap()
+    app.buttons["aiDraftGenerate"].tap()
+    if app.buttons["keyboardPromptPrimary"].waitForExistence(timeout: 3) { app.buttons["keyboardPromptPrimary"].tap() }
+    XCTAssertTrue(waitVisible(app.buttons["aiResult.0"]))
+    app.buttons["aiResult.0"].tap()
+    assertHost(app, "第一条话术")
+  }
   func testFullAccessReplyAndSuperSpeakActualButtons() {
     let app = launch("success")
     app.buttons["MNO"].tap(); app.buttons["GHI"].tap(); app.buttons["你"].tap()
@@ -116,12 +126,12 @@ final class KeyboardAIFlowTests: XCTestCase {
     app.buttons["第一条回复"].tap(); assertHost(app, "你第一条回复")
     app.buttons["第二条回复"].tap(); assertHost(app, "你第二条回复")
     app.buttons["keyboardMode.超会说"].tap()
-    app.buttons["✨ 优化"].tap()
+    app.buttons["aiDraftGenerate"].tap()
     XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "请先输入想要优化的话")).firstMatch.waitForExistence(timeout: 3))
     XCTAssertTrue(app.buttons["MNO"].isHittable)
     app.buttons["MNO"].tap(); app.buttons["GHI"].tap(); app.buttons["你"].tap()
     assertHost(app, "你第二条回复")
-    app.buttons["✨ 优化"].tap()
+    app.buttons["aiDraftGenerate"].tap()
     XCTAssertTrue(waitVisible(app.buttons["第一条话术"]))
     capture("AI-超会说-三条返回", app)
     app.buttons["第一条话术"].tap(); assertHost(app, "你第二条回复第一条话术")

@@ -3,8 +3,8 @@
 set -euo pipefail
 
 readonly PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-readonly SUITE="${1:?Usage: bash scripts/test_input_experience.sh host|typing|setup}"
-case "$SUITE" in host|typing|setup) ;; *) printf 'Unknown suite: %s\n' "$SUITE" >&2; exit 2 ;; esac
+readonly SUITE="${1:?Usage: bash scripts/test_input_experience.sh host|typing|setup|pages|knowledge|ai}"
+case "$SUITE" in host|typing|setup|pages|knowledge|ai) ;; *) printf 'Unknown suite: %s\n' "$SUITE" >&2; exit 2 ;; esac
 if [[ "$(uname -s)" != Darwin ]] || ! command -v xcodebuild >/dev/null || ! command -v xcrun >/dev/null; then
   printf 'These tests require a Mac with Xcode and an available iPhone Simulator runtime.\n' >&2
   exit 2
@@ -113,6 +113,14 @@ run_tests() {
 
 failed=0
 case "$SUITE" in
+  pages|knowledge|ai)
+    run_tests enable-extension -only-testing:LianAiKeyboardUITests/KeyboardExtensionTests || failed=1
+    case "$SUITE" in
+      pages) run_tests pages -only-testing:LianAiKeyboardUITests/AppFlowTests || failed=1 ;;
+      knowledge) run_tests knowledge -only-testing:LianAiKeyboardUITests/KnowledgeFlowTests || failed=1 ;;
+      ai) run_tests ai -only-testing:LianAiKeyboardUITests/KeyboardAIFlowTests || failed=1 ;;
+    esac
+    ;;
   host)
     run_tests host -only-testing:LianAiKeyboardTests || failed=1
     ;;
