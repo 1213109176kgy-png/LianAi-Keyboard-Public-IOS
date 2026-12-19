@@ -21,6 +21,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private var candidateStrip: KeyboardChoiceStrip?
   private var spellingStrip: KeyboardChoiceStrip?
   private weak var draftEditor: KeyboardDraftView?
+  private var draftFocused = false
   private var letterKeys: [(InputKey, String)] = []
   private let keyboardBody = UIView()
   private var keyboardBodyTop: NSLayoutConstraint?
@@ -607,6 +608,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     inlinePrompt = nil
     aiSelection = nil
     mode = name
+    draftFocused = name == "超会说"
     draftCursor = draft.count
     UserDefaults.standard.set(name, forKey: "lastMode")
     render()
@@ -630,7 +632,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     lastSpace = .distantPast
   }
   private var canSwitchPinyinLayout: Bool {
-    mode == "键盘" && !english && !numberPad && symbolPage == nil && !emoji
+    ["键盘", "超会说"].contains(mode) && !english && !numberPad && symbolPage == nil && !emoji
       && !kaomoji && !punctuation && !expanded && rime.preedit.isEmpty
   }
   private func layoutSwitchKey() -> InputKey {
@@ -1481,8 +1483,10 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   }
   private func updateDraftEditor() {
     if draft.isEmpty && (rime.preedit.isEmpty && englishBuffer.isEmpty || !error.isEmpty) {
-      draftEditor?.display(error.isEmpty ? "输入你想说的话，AI帮你优化" : error,
-                           caret: nil, color: error.isEmpty ? muted : accent)
+      let placeholder = error.isEmpty ? "输入你想说的话，AI帮你优化" : error
+      let showCaret = draftFocused && error.isEmpty
+      draftEditor?.display((showCaret ? "│" : "") + placeholder,
+                           caret: showCaret ? 0 : nil, color: error.isEmpty ? muted : accent)
       return
     }
     let before = String(draft.prefix(draftCursor)) + rime.displayPreedit + englishBuffer
@@ -1490,7 +1494,14 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
                          caret: before.count, color: draft.isEmpty ? muted : ink)
   }
   @objc private func draftTapped(_ gesture: UITapGestureRecognizer) {
-    guard let editor = draftEditor, rime.preedit.isEmpty, englishBuffer.isEmpty,
+    guard rime.preedit.isEmpty, englishBuffer.isEmpty else { return }
+    draftFocused = true
+    if draft.isEmpty {
+      draftCursor = 0
+      updateDraftEditor()
+      return
+    }
+    guard let editor = draftEditor,
       let index = editor.insertionIndex(at: gesture.location(in: editor)) else { return }
     draftCursor = min(draft.count, index)
     render()

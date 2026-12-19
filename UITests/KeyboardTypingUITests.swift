@@ -286,6 +286,33 @@ final class KeyboardTypingUITests: XCTestCase {
     assertInput("红牌", in: app)
   }
 
+  func testSuperSpeakEmptyDraftCaretAndLayoutSwitchPreserveDraft() {
+    let app = openKeyboard()
+    app.buttons["keyboardMode.超会说"].tap()
+    let draft = app.staticTexts["keyboardAIDraft"]
+    XCTAssertTrue(draft.waitForExistence(timeout: 5))
+    draft.tap()
+    XCTAssertTrue(draft.label.hasPrefix("│"), "空草稿点击后应显示插入光标")
+    let toggle = app.buttons["keyboardLayoutSwitch"]
+    XCTAssertTrue(toggle.isHittable)
+    toggle.tap()
+    XCTAssertTrue(app.otherElements["keyboardTypingKeys"].buttons
+      .matching(NSPredicate(format: "label ==[c] %@", "q")).firstMatch.exists)
+    type("nihao", in: app, nineKey: false)
+    app.scrollViews["keyboardCandidateScroll"].buttons["你好"].tap()
+    XCTAssertEqual(draft.label, "你好│")
+    toggle.tap()
+    XCTAssertTrue(app.buttons["t9Key.6"].exists)
+    XCTAssertEqual(draft.label, "你好│", "切换布局应保留草稿")
+    type("64", in: app, nineKey: true)
+    app.scrollViews["keyboardCandidateScroll"].buttons["你"].tap()
+    XCTAssertEqual(draft.label, "你好你│")
+    app.buttons["⌫"].tap()
+    XCTAssertEqual(draft.label, "你好│")
+    assertInput("", in: app)
+    capture("超会说-空框光标和九键26键切换", in: app)
+  }
+
   func testSuperSpeakSpellingSitsBelowDraftAndImmediatelyAboveCandidates() {
     for layout in ["九宫格拼音", "26键全键盘拼音"] {
       let nineKey = layout == "九宫格拼音"
