@@ -25,7 +25,9 @@ final class RimeRuntime {
   deinit {}
   func start(nineKey: Bool, bundle: Bundle = .main) {
     self.nineKey = nineKey
-    if nineKey { InputLexicon.prepareChineseReadings() }
+    // Both layouts use readings in their spelling strip. Start loading them
+    // alongside Rime instead of waiting for the first full-keyboard tap.
+    InputLexicon.prepareChineseReadings()
     guard !ready else {
       selectLayout(nineKey)
       return

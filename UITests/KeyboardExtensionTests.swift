@@ -2,6 +2,37 @@ import XCTest
 import UIKit
 
 @MainActor
+extension XCUIApplication {
+  // An accessibility snapshot on a loaded simulator can outlive the polling
+  // interval. Assert the exact observed string, and log any slow read separately.
+  func assertTrialText(_ expected: String, file: StaticString = #filePath, line: UInt = #line,
+                       matching: ((String) -> Bool)? = nil) {
+    let input = textViews["trialInput"]
+    guard input.exists || input.waitForExistence(timeout: 6) else {
+      XCTFail("找不到试用输入框", file: file, line: line)
+      return
+    }
+    let start = ProcessInfo.processInfo.systemUptime
+    var value = ""
+    repeat {
+      value = input.value as? String ?? ""
+      let elapsed = ProcessInfo.processInfo.systemUptime - start
+      if matching?(value) ?? (value == expected) {
+        if elapsed > 1 { print("HOST_TEXT_SNAPSHOT line=\(line) wait_seconds=\(elapsed)") }
+        return
+      }
+      if elapsed >= 6 { break }
+      RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+    } while true
+    let frame = XCTAttachment(screenshot: screenshot())
+    frame.name = "输入框不符-第\(line)行"
+    frame.lifetime = .keepAlways
+    XCTContext.runActivity(named: "输入框核对失败") { $0.add(frame) }
+    XCTFail("预期「\(expected)」，实际「\(value)」", file: file, line: line)
+  }
+}
+
+@MainActor
 final class KeyboardExtensionTests: XCTestCase {
   func testSystemKeyboardCanBeEnabledAndInsertChinese() throws {
     continueAfterFailure = false
@@ -12,15 +43,11 @@ final class KeyboardExtensionTests: XCTestCase {
     settings.launch()
     let permission = KeyboardTestSettings.accessSwitch(settings)
     KeyboardTestSettings.grantAccess(permission, in: settings)
-    app.activate()
+    // The permission change can terminate the host. Relaunch with the same
+    // preview environment rather than activating an unconfigured home screen.
+    app.launch()
     let input = app.textViews["trialInput"]
-    func checkHost(_ expected: String, line: UInt = #line) {
-      let value = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: input)
-      let result = XCTWaiter.wait(for: [value], timeout: 4)
-      if result != .completed { capture("上屏不符-第\(line)行", app) }
-      XCTAssertEqual(result, .completed,
-        "预期「\(expected)」，实际「\(input.value as? String ?? "")」", line: line)
-    }
+    XCTAssertTrue(app.buttons["试用键盘"].waitForExistence(timeout: 10), app.debugDescription)
     app.buttons["试用键盘"].tap()
     let welcome = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
     if welcome.waitForExistence(timeout: 2) { welcome.tap() }
@@ -55,11 +82,11 @@ final class KeyboardExtensionTests: XCTestCase {
     XCTAssertTrue(app.buttons["hello"].waitForExistence(timeout: 3))
     assertCandidateTextIsReadable(app.buttons["hello"])
     app.buttons["hello"].tap()
-    checkHost("你hello")
+    app.assertTrialText("你hello")
     capture("系统键盘-英文补全", app)
     for letter in ["h", "i"] { app.buttons[letter].tap() }
     app.buttons["空格"].tap()
-    checkHost("你hellohi ")
+    app.assertTrialText("你hellohi ")
     if !app.buttons["帮你回"].isHittable && app.buttons["×"].exists { app.buttons["×"].tap() }
     app.buttons["帮你回"].tap()
     XCTAssertTrue(app.buttons["+  粘贴TA的话"].exists)
@@ -101,9 +128,9 @@ final class KeyboardExtensionTests: XCTestCase {
     XCTAssertTrue(app.buttons["😁"].exists)
     let beforeEmoji = input.value as? String ?? ""
     app.buttons["😁"].tap()
-    checkHost(beforeEmoji + "😁")
+    app.assertTrialText(beforeEmoji + "😁")
     app.buttons["⌫"].tap()
-    checkHost(beforeEmoji)
+    app.assertTrialText(beforeEmoji)
     capture("系统键盘-常用表情第二页", app)
     app.buttons["返回"].tap()
     XCUIDevice.shared.orientation = .landscapeLeft

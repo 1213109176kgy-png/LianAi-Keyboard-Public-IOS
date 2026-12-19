@@ -26,23 +26,33 @@ enum InputLexicon {
     return try? PredictionIndex(data: data)
   }
 
-  static let readings: [Unicode.Scalar: [String]] = {
+  nonisolated static let readings: [Unicode.Scalar: [String]] = {
     guard
       let url = Bundle.main.url(
         forResource: "pinyin", withExtension: "txt", subdirectory: "InputData"),
       let text = try? String(contentsOf: url, encoding: .utf8)
     else { return [:] }
     var result: [Unicode.Scalar: [String]] = [:]
+    result.reserveCapacity(45_000)
+    // Many thousands of characters share the same ~1,550 toned syllables.
+    // Normalize each spelling once, not on every occurrence in the dictionary.
+    var syllables: [Substring: String] = [:]
+    let locale = Locale(identifier: "en_US")
     for line in text.split(whereSeparator: \.isNewline) where line.hasPrefix("U+") {
-      let fields = line.split(separator: ":", maxSplits: 1)
-      guard fields.count == 2, let value = UInt32(fields[0].dropFirst(2), radix: 16),
+      guard let colon = line.firstIndex(of: ":"),
+        let value = UInt32(line[..<colon].dropFirst(2), radix: 16),
         let scalar = Unicode.Scalar(value)
       else { continue }
-      result[scalar] = fields[1].split(separator: "#", maxSplits: 1)[0]
-        .split(separator: ",").map {
-          $0.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US"))
-            .lowercased().filter { $0.isASCII && $0.isLetter }
-        }.filter { !$0.isEmpty }
+      let spellings = line[line.index(after: colon)...].prefix { $0 != "#" }
+      result[scalar] = spellings.split(separator: ",").compactMap { item in
+        let spelling = item.drop(while: \.isWhitespace).prefix { !$0.isWhitespace }
+        if let cached = syllables[spelling] { return cached }
+        let normalized = spelling.folding(options: .diacriticInsensitive, locale: locale)
+          .lowercased().filter { $0.isASCII && $0.isLetter }
+        guard !normalized.isEmpty else { return nil }
+        syllables[spelling] = normalized
+        return normalized
+      }
     }
     return result
   }()
@@ -62,7 +72,11 @@ enum InputLexicon {
   private struct ReadingKey: Hashable { let text: String; let digits: String }
   private static var readingCache: [ReadingKey: String] = [:]
   private static var codeCache: [String: String] = [:]
-  static func prepareChineseReadings() { _ = readings }
+  private static var readingPreparation: Task<Void, Never>?
+  static func prepareChineseReadings() {
+    guard readingPreparation == nil else { return }
+    readingPreparation = Task.detached(priority: .userInitiated) { _ = readings }
+  }
   private static var englishPreparation: Task<Void, Never>?
   static func prepareEnglishCompletions() {
     guard englishPreparation == nil else { return }
@@ -96,6 +110,27 @@ enum InputLexicon {
     if readingCache.count >= 4096 { readingCache.removeAll(keepingCapacity: true) }
     readingCache[key] = result
     return result
+  }
+  // The bundled T9 schema accepts full syllables only. Offer matching initials
+  // when the engine has no word at all, without disturbing its ranked results.
+  private static let chatInitials: [String: [String]] = {
+    let phrases = [
+      "你好", "在吗", "早安", "晚安", "早上好", "晚上好", "今天", "明天", "昨天",
+      "哈哈", "很好", "还好", "刚好", "哥哥", "嘿嘿", "好啊", "好的", "可以", "可以啊",
+      "谢谢", "谢谢你", "没事", "没关系", "没问题", "知道了", "收到", "辛苦了", "加油",
+      "吃饭", "吃了吗", "吃饭了吗", "下班", "回家", "到家了", "在路上", "等一下", "等我",
+      "马上到", "一会见", "明天见", "去哪儿", "怎么办", "为什么", "真的吗", "有空吗",
+      "想你", "想你了", "喜欢你", "我也是", "我爱你", "早点睡", "好好休息", "注意安全",
+      "帮你买了", "帮你看看", "给你看看", "给你发了", "不用了", "不客气", "不好意思",
+    ]
+    return Dictionary(grouping: phrases) { phrase in
+      let initials = phrase.unicodeScalars.compactMap { readings[$0]?.first?.first }
+      return code(String(initials))
+    }
+  }()
+  static func abbreviatedChinese(_ digits: String) -> [String] {
+    guard (2...4).contains(digits.count) else { return [] }
+    return chatInitials[digits] ?? []
   }
   static let common = [
     "the", "be", "to", "of", "and", "a", "in", "that", "have", "i", "it", "for", "not", "on",

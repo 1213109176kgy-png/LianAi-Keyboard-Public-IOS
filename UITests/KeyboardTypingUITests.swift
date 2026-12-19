@@ -43,11 +43,7 @@ final class KeyboardTypingUITests: XCTestCase {
   }
 
   private func assertInput(_ expected: String, in app: XCUIApplication, line: UInt = #line) {
-    let predicate = expected.isEmpty ? NSPredicate(format: "exists == true AND (value == nil OR value == '')")
-      : NSPredicate(format: "value == %@", expected)
-    let matches = XCTNSPredicateExpectation(predicate: predicate, object: app.textViews["trialInput"])
-    XCTAssertEqual(XCTWaiter.wait(for: [matches], timeout: 4), .completed,
-                   "输入框内容不符：\(app.textViews["trialInput"].value as? String ?? "")", line: line)
+    app.assertTrialText(expected, line: line)
   }
 
   private func type(_ text: String, in app: XCUIApplication, nineKey: Bool) {
@@ -71,21 +67,22 @@ final class KeyboardTypingUITests: XCTestCase {
 
   private func assertComposition(_ expected: String, after prefix: String, in app: XCUIApplication,
                                  nineKey: Bool, line: UInt = #line) {
-    let input = app.textViews["trialInput"]
-    let deadline = Date().addingTimeInterval(4)
-    repeat {
-      if let value = input.value as? String, value.hasPrefix(prefix),
-         normalizedComposition(String(value.dropFirst(prefix.count)), nineKey: nineKey) == expected { return }
-      RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-    } while Date() < deadline
-    XCTFail("组合串应为 \(expected)，宿主实际为 \(input.value as? String ?? "")", line: line)
+    app.assertTrialText(prefix + expected, line: line) { [self] value in
+      value.hasPrefix(prefix) &&
+        normalizedComposition(String(value.dropFirst(prefix.count)), nineKey: nineKey) == expected
+    }
   }
 
   private func checkLongChineseComposition(nineKey: Bool) {
     let app = openKeyboard(layout: nineKey ? "九宫格拼音" : "26键全键盘拼音")
+    let originalSpace = app.buttons["keyboardSpace"].frame
     type(nineKey ? "64426" : "nihao", in: app, nineKey: nineKey)
     let candidate = app.scrollViews["keyboardCandidateScroll"].buttons["你好"]
-    XCTAssertTrue(candidate.waitForExistence(timeout: 4))
+    let found = candidate.waitForExistence(timeout: 4)
+    if !found { capture("首次拼音未出现你好", in: app) }
+    XCTAssertTrue(found, "预期你好，输入框为 \(app.textViews["trialInput"].value as? String ?? "")")
+    XCTAssertEqual(app.buttons["keyboardSpace"].frame.midY, originalSpace.midY, accuracy: 1,
+                   "拼音及候选出现后不能挪动字母区")
     candidate.tap()
     assertInput("你好", in: app)
     XCTAssertFalse(app.scrollViews["keyboardCandidateScroll"].exists)
@@ -219,6 +216,10 @@ final class KeyboardTypingUITests: XCTestCase {
       for digit in digits { app.buttons["t9Key.\(digit)"].tap() }
       let candidate = app.scrollViews["keyboardCandidateScroll"].buttons[word]
       XCTAssertTrue(candidate.waitForExistence(timeout: 3), app.debugDescription)
+      if digits == "44" {
+        capture("九键-中文简拼与英文hi", in: app)
+        XCTAssertTrue(app.scrollViews["keyboardCandidateScroll"].buttons["哈哈"].exists)
+      }
       XCTAssertFalse(kaomoji.exists, "继续打字必须收起颜文字")
       let first = app.scrollViews["keyboardCandidateScroll"].buttons.element(boundBy: 0).label
       XCTAssertTrue(first.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) },
@@ -293,21 +294,23 @@ final class KeyboardTypingUITests: XCTestCase {
     assertInput("hi ", in: app)
     app.buttons["keyboardMode.超会说"].tap()
     let draft = app.staticTexts["keyboardAIDraft"]
-    for text in ["abc", "def", "ghi", "jkl"] {
+    // The half-width of a lowercase j is less than the test tap's rounding
+    // margin. A wide first glyph locates the start of a line unambiguously.
+    for text in ["abc", "def", "ghi", "wkl"] {
       type(text, in: app, nineKey: false)
       app.buttons["keyboardEnter"].tap()
     }
     type("mno", in: app, nineKey: false)
-    XCTAssertEqual(draft.label, "abc\ndef\nghi\njkl\nmno│")
+    XCTAssertEqual(draft.label, "abc\ndef\nghi\nwkl\nmno│")
     let screenshot = XCTAttachment(screenshot: app.screenshot())
     screenshot.name = "超会说-多行草稿末尾"
     screenshot.lifetime = .keepAlways
     add(screenshot)
     draft.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.50)).tap()
     type("x", in: app, nineKey: false)
-    XCTAssertEqual(draft.label, "abc\ndef\nghi\nx│jkl\nmno")
+    XCTAssertEqual(draft.label, "abc\ndef\nghi\nx│wkl\nmno")
     app.buttons["⌫"].tap()
-    XCTAssertEqual(draft.label, "abc\ndef\nghi\n│jkl\nmno")
+    XCTAssertEqual(draft.label, "abc\ndef\nghi\n│wkl\nmno")
     app.buttons["keyboardMode.键盘"].tap()
     assertInput("hi ", in: app)
   }

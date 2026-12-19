@@ -81,10 +81,22 @@ final class RimeIntegrationTests: XCTestCase {
   func testBundledReadingDataAndEnglishDictionary() {
     XCTAssertEqual(InputLexicon.reading("你好", digits: "64426"), "ni hao")
     XCTAssertEqual(InputLexicon.reading("重庆", digits: "246647464"), "chong qing")
+    XCTAssertEqual(InputLexicon.reading("今天天气很好", digits: "jintiantianqihenhao"), "jin tian tian qi hen hao")
     XCTAssertTrue(InputLexicon.completions("hell", custom: []).contains("hello"))
     XCTAssertTrue(InputLexicon.completions("hellp", custom: []).contains("hello"))
     XCTAssertEqual(
       InputLexicon.completions("he", custom: [], learned: ["hero": 10]).dropFirst().first, "hero")
+  }
+  func testNineKeyChatInitialsAreDerivedFromReadingsAndRemainDistinct() {
+    for (initials, expected) in [("hh", "哈哈"), ("hh", "很好"), ("bnml", "帮你买了"),
+                                 ("wa", "晚安"), ("mtj", "明天见"), ("djl", "到家了")] {
+      let matches = InputLexicon.abbreviatedChinese(InputLexicon.code(initials))
+      XCTAssertEqual(Set(matches).count, matches.count)
+      XCTAssertTrue(matches.contains(expected), "简拼 \(initials) 未匹配 \(expected)")
+    }
+    XCTAssertTrue(InputLexicon.abbreviatedChinese("4").isEmpty)
+    XCTAssertTrue(InputLexicon.abbreviatedChinese("64426").isEmpty)
+    XCTAssertTrue(InputLexicon.abbreviatedChinese("hi").isEmpty)
   }
   func testBundledTwentySixKeyProducesRealChineseCandidatesAndCommits() throws {
     let runtime = RimeRuntime()

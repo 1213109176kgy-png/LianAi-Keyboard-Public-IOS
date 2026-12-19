@@ -146,6 +146,10 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     view.addSubview(keyboardBody)
     keyboardBody.addSubview(stack)
     keyboardBodyTop = keyboardBody.topAnchor.constraint(equalTo: view.topAnchor)
+    // iOS applies an extension height request asynchronously. Keep the key
+    // grid pinned to the bottom while the candidate rows grow above it.
+    let topInset = stack.topAnchor.constraint(equalTo: keyboardBody.topAnchor, constant: 5)
+    topInset.priority = .init(998)
     NSLayoutConstraint.activate([
       keyboardBody.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       keyboardBody.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -153,7 +157,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       keyboardBodyTop!,
       stack.leadingAnchor.constraint(equalTo: keyboardBody.leadingAnchor, constant: 6),
       stack.trailingAnchor.constraint(equalTo: keyboardBody.trailingAnchor, constant: -6),
-      stack.topAnchor.constraint(equalTo: keyboardBody.topAnchor, constant: 5),
+      topInset,
       stack.bottomAnchor.constraint(equalTo: keyboardBody.safeAreaLayoutGuide.bottomAnchor, constant: -5),
     ])
     height = view.heightAnchor.constraint(equalToConstant: 380)
@@ -550,7 +554,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       if editingLocalText { updateDraftEditor() }
     }
     if editingLocalText && composing { renderingHeight += compact ? 34 : 49 }
-    if spelling { renderingHeight += 35 }
+    if spelling { renderingHeight += compact ? 32 : 35 }
     renderTarget = keys
     if rebuild {
       if english || !usesNineKeys { qwerty() }
@@ -687,6 +691,11 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     var result = rime.candidates
     let words = settings.professional + settings.typing
     let raw = rime.raw
+    if usesNineKeys && result.isEmpty && !raw.isEmpty {
+      result = InputLexicon.abbreviatedChinese(raw).map {
+        InputCandidate(text: $0, comment: "", index: -1)
+      }
+    }
     if !raw.isEmpty {
       let custom = words.filter { word in
         let code =
@@ -738,14 +747,14 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     candidateStrip = strip
     strip.scroll.accessibilityIdentifier = "keyboardCandidateScroll"
     updateCandidateStrip()
-    if !englishBuffer.isEmpty { row([strip], height: 42); return }
+    if !englishBuffer.isEmpty { row([strip], height: 38); return }
     let expand = key(expanded ? "⌄" : "›", special: true) { [weak self] in
       self?.expanded.toggle()
       self?.rime.more()
       self?.render()
     }
     expand.widthAnchor.constraint(equalToConstant: 38).isActive = true
-    row([strip, expand], height: 42, equal: false)
+    row([strip, expand], height: 38, equal: false)
   }
   private func updateCandidateStrip() {
     guard let candidateStrip else { return }
@@ -794,7 +803,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     var controls: [UIView] = [scroll]
     if canSwitchPinyinLayout { controls.append(layoutSwitchKey()) }
     controls.append(close)
-    row(controls, height: 42, equal: false)
+    row(controls, height: 38, equal: false)
   }
   private func spellingBar() {
     let strip = KeyboardChoiceStrip(spacing: 6)
