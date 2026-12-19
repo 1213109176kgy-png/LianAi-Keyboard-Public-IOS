@@ -46,7 +46,8 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private var kaomoji = false
   private var punctuation = false
   private var punctuationInserted = false
-  private var punctuationTime = Date.distantPast
+  private var punctuationDraftCursor: Int?
+  private var punctuationAfter: String?
   private var punctuationContext: String?
   private var expanded = false
   private var shift = false
@@ -1146,25 +1147,38 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private func nineKey(includeSpelling: Bool = true) {
     renderingHeight -= compact ? 28 : 51
     if punctuation {
-      row(
-        settings.symbols.map { s in
-          key(s) { [weak self] in
-            guard let self else { return }
-            let fresh = punctuationInserted && Date().timeIntervalSince(punctuationTime) < 3
-            let matching =
-              editingLocalText
-              ? draftCursor == draft.count && draft.hasSuffix("，")
-              : textDocumentProxy.documentContextBeforeInput == punctuationContext
-                && punctuationContext?.hasSuffix("，") == true
-                && textDocumentProxy.selectedText?.isEmpty != false
-            if fresh && matching { backspace(refreshLayout: false) }
-            punctuationInserted = false
-            insert(s)
-            punctuation = false
-            render()
-          }
-        }, height: 31)
-      renderingHeight += (compact ? 30 : 31) + stack.spacing
+      let strip = KeyboardChoiceStrip(spacing: 6)
+      strip.scroll.accessibilityIdentifier = "keyboardPunctuationScroll"
+      let defaults = ["，", "。", "？", "@", "！", "…", "：", "、", "～", "；", "“", "”",
+                      "（", "）", "《", "》", "—", "·", "#", "/", "-", "_", "+", "=", "%", "&", "*", "￥", ".", "?", "!"]
+      var symbols = settings.symbols
+      if symbols == Settings().symbols { symbols = defaults }
+      if !symbols.contains("@") { symbols.insert("@", at: symbols.firstIndex(of: "！") ?? min(3, symbols.count)) }
+      var seen = Set<String>()
+      let choices = (symbols + Array(defaults.dropFirst(5))).filter { !$0.isEmpty && seen.insert($0).inserted }
+      strip.update(choices, make: { key($0, special: true) {} }) { button, index in
+        let symbol = choices[index]
+        button.pressed = choiceAction { [weak self] in
+          guard let self, punctuation else { return }
+          // The strip can stay open through a long swipe. Replace only its own comma.
+          let matching = editingLocalText
+            ? punctuationDraftCursor == draftCursor && draft.prefix(draftCursor).last == "，"
+            : textDocumentProxy.documentContextBeforeInput == punctuationContext
+              && punctuationContext?.hasSuffix("，") == true
+              && textDocumentProxy.documentContextAfterInput == punctuationAfter
+              && textDocumentProxy.selectedText?.isEmpty != false
+          if punctuationInserted && matching { backspace(refreshLayout: false) }
+          punctuationInserted = false
+          insert(symbol)
+          punctuation = false
+          render()
+        }
+        return max(46, CGFloat(symbol.count * 18 + 16))
+      }
+      let stripHeight: CGFloat = compact ? 30 : 38
+      strip.heightAnchor.constraint(equalToConstant: stripHeight).isActive = true
+      stack.addArrangedSubview(strip)
+      renderingHeight += stripHeight + stack.spacing
     }
     if kaomoji {
       let strip = KeyboardChoiceStrip(spacing: 8)
@@ -1190,18 +1204,25 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       spellingBar()
       renderingHeight += 35
     }
+    let punctuationKey = key("，。?@!") { [weak self] in
+      guard let self else { return }
+      flush()
+      kaomoji = false
+      insert("，")
+      punctuationInserted = true
+      punctuationDraftCursor = editingLocalText ? draftCursor : nil
+      punctuationContext = editingLocalText ? nil : textDocumentProxy.documentContextBeforeInput
+      punctuationAfter = editingLocalText ? nil : textDocumentProxy.documentContextAfterInput
+      punctuation.toggle()
+      render()
+    }
+    punctuationKey.accessibilityIdentifier = "t9Punctuation"
+    punctuationKey.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+    punctuationKey.titleLabel?.adjustsFontSizeToFitWidth = true
+    punctuationKey.titleLabel?.minimumScaleFactor = 0.65
     row([
       key("123", special: true) { [weak self] in self?.switchPanel(to: .numbers) },
-      key("，。?!") { [weak self] in
-        self?.flush()
-        self?.kaomoji = false
-        self?.insert("，")
-        self?.punctuationInserted = true
-        self?.punctuationTime = Date()
-        self?.punctuationContext = self?.textDocumentProxy.documentContextBeforeInput
-        self?.punctuation.toggle()
-        self?.render()
-      }, t9Key("ABC", digit: "2"),
+      punctuationKey, t9Key("ABC", digit: "2"),
       t9Key("DEF", digit: "3"), deleteKey(),
     ])
     row([

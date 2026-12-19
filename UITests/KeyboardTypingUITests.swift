@@ -282,12 +282,38 @@ final class KeyboardTypingUITests: XCTestCase {
     XCTAssertTrue(words.contains("红牌"), "hongpai 应含红牌，实测候选 \(words)")
     strip.buttons["红牌"].tap()
     assertInput("红牌", in: app)
-    app.buttons["，。?!"].tap()
+    app.buttons["t9Punctuation"].tap()
     assertInput("红牌，", in: app)
     app.buttons["！"].tap()
     assertInput("红牌！", in: app)
     app.buttons["⌫"].tap()
     assertInput("红牌", in: app)
+  }
+
+  func testT9PunctuationSwipeAndMention() {
+    let app = openKeyboard()
+    let key = app.buttons["t9Punctuation"]
+    key.tap()
+    let strip = app.scrollViews["keyboardPunctuationScroll"]
+    XCTAssertTrue(strip.waitForExistence(timeout: 4))
+    XCTAssertEqual((0..<5).map { strip.buttons.element(boundBy: $0).label }, ["，", "。", "？", "@", "！"])
+    capture("九宫格-快捷标点", in: app)
+    strip.buttons["@"].tap()
+    assertInput("@", in: app)
+    type("64", in: app, nineKey: true)
+    app.scrollViews["keyboardCandidateScroll"].buttons["你"].tap()
+    assertInput("@你", in: app)
+    key.tap()
+    strip.swipeLeft()
+    assertInput("@你，", in: app)
+    let visible = strip.buttons.allElementsBoundByIndex.filter { strip.frame.contains($0.frame) }
+    guard !visible.isEmpty else { XCTFail("滑动后没有完整可点的符号"); return }
+    let target = visible[visible.count / 2]
+    let mark = target.label
+    XCTAssertFalse(["，", "。", "？", "@", "！"].contains(mark))
+    capture("九宫格-滑动更多符号", in: app)
+    target.tap()
+    assertInput("@你" + mark, in: app)
   }
 
   func testSuperSpeakSubmitSelectedPolishToSendField() {
