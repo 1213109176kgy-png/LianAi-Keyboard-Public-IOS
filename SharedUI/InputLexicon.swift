@@ -3,35 +3,60 @@ import LianAiCore
 
 @MainActor
 enum InputLexicon {
-  static let predictionBase = loadPrediction("prediction-base")
-  static let predictionEnhanced = loadPrediction("prediction-enhanced")
-  private static func loadPrediction(_ name: String) -> PredictionIndex? {
+  private(set) static var predictionBase: PredictionIndex?
+  private(set) static var predictionEnhanced: PredictionIndex?
+  private static var predictionLoad: Task<Void, Never>?
+  // Building the two indexes scans almost 195k contexts. Publish the immutable
+  // pair together, and never make the first keystroke or selection wait for it.
+  @discardableResult
+  static func preparePredictions() -> Task<Void, Never> {
+    if let predictionLoad { return predictionLoad }
+    let loading = Task.detached(priority: .utility) {
+      (loadPrediction("prediction-base"), loadPrediction("prediction-enhanced"))
+    }
+    let publish = Task { @MainActor in
+      (predictionBase, predictionEnhanced) = await loading.value
+    }
+    predictionLoad = publish
+    return publish
+  }
+  nonisolated private static func loadPrediction(_ name: String) -> PredictionIndex? {
     guard let url = Bundle.main.url(forResource: name, withExtension: "bin", subdirectory: "InputData"),
       let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
     return try? PredictionIndex(data: data)
   }
 
-  static let readings: [Unicode.Scalar: [String]] = {
+  nonisolated static let readings: [Unicode.Scalar: [String]] = {
     guard
       let url = Bundle.main.url(
         forResource: "pinyin", withExtension: "txt", subdirectory: "InputData"),
       let text = try? String(contentsOf: url, encoding: .utf8)
     else { return [:] }
     var result: [Unicode.Scalar: [String]] = [:]
+    result.reserveCapacity(45_000)
+    // Many thousands of characters share the same ~1,550 toned syllables.
+    // Normalize each spelling once, not on every occurrence in the dictionary.
+    var syllables: [Substring: String] = [:]
+    let locale = Locale(identifier: "en_US")
     for line in text.split(whereSeparator: \.isNewline) where line.hasPrefix("U+") {
-      let fields = line.split(separator: ":", maxSplits: 1)
-      guard fields.count == 2, let value = UInt32(fields[0].dropFirst(2), radix: 16),
+      guard let colon = line.firstIndex(of: ":"),
+        let value = UInt32(line[..<colon].dropFirst(2), radix: 16),
         let scalar = Unicode.Scalar(value)
       else { continue }
-      result[scalar] = fields[1].split(separator: "#", maxSplits: 1)[0]
-        .split(separator: ",").map {
-          $0.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US"))
-            .lowercased().filter { $0.isASCII && $0.isLetter }
-        }.filter { !$0.isEmpty }
+      let spellings = line[line.index(after: colon)...].prefix { $0 != "#" }
+      result[scalar] = spellings.split(separator: ",").compactMap { item in
+        let spelling = item.drop(while: \.isWhitespace).prefix { !$0.isWhitespace }
+        if let cached = syllables[spelling] { return cached }
+        let normalized = spelling.folding(options: .diacriticInsensitive, locale: locale)
+          .lowercased().filter { $0.isASCII && $0.isLetter }
+        guard !normalized.isEmpty else { return nil }
+        syllables[spelling] = normalized
+        return normalized
+      }
     }
     return result
   }()
-  static let english: [String] = {
+  nonisolated static let english: [String] = {
     guard
       let url = Bundle.main.url(
         forResource: "en.dict", withExtension: "yaml", subdirectory: "InputData"),
@@ -47,8 +72,16 @@ enum InputLexicon {
   private struct ReadingKey: Hashable { let text: String; let digits: String }
   private static var readingCache: [ReadingKey: String] = [:]
   private static var codeCache: [String: String] = [:]
-  static func prepareChineseReadings() { _ = readings }
-  static func prepareEnglishCompletions() { _ = englishIndex }
+  private static var readingPreparation: Task<Void, Never>?
+  static func prepareChineseReadings() {
+    guard readingPreparation == nil else { return }
+    readingPreparation = Task.detached(priority: .userInitiated) { _ = readings }
+  }
+  private static var englishPreparation: Task<Void, Never>?
+  static func prepareEnglishCompletions() {
+    guard englishPreparation == nil else { return }
+    englishPreparation = Task.detached(priority: .userInitiated) { _ = englishIndex }
+  }
   static func code(_ value: String) -> String {
     if let cached = codeCache[value] { return cached }
     let groups = ["abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"]
@@ -78,22 +111,43 @@ enum InputLexicon {
     readingCache[key] = result
     return result
   }
+  // The bundled T9 schema accepts full syllables only. Offer matching initials
+  // when the engine has no word at all, without disturbing its ranked results.
+  private static let chatInitials: [String: [String]] = {
+    let phrases = [
+      "你好", "在吗", "早安", "晚安", "早上好", "晚上好", "今天", "明天", "昨天",
+      "哈哈", "很好", "还好", "刚好", "哥哥", "嘿嘿", "好啊", "好的", "可以", "可以啊",
+      "谢谢", "谢谢你", "没事", "没关系", "没问题", "知道了", "收到", "辛苦了", "加油",
+      "吃饭", "吃了吗", "吃饭了吗", "下班", "回家", "到家了", "在路上", "等一下", "等我",
+      "马上到", "一会见", "明天见", "去哪儿", "怎么办", "为什么", "真的吗", "有空吗",
+      "想你", "想你了", "喜欢你", "我也是", "我爱你", "早点睡", "好好休息", "注意安全",
+      "帮你买了", "帮你看看", "给你看看", "给你发了", "不用了", "不客气", "不好意思",
+    ]
+    return Dictionary(grouping: phrases) { phrase in
+      let initials = phrase.unicodeScalars.compactMap { readings[$0]?.first?.first }
+      return code(String(initials))
+    }
+  }()
+  static func abbreviatedChinese(_ digits: String) -> [String] {
+    guard (2...4).contains(digits.count) else { return [] }
+    return chatInitials[digits] ?? []
+  }
   static let common = [
     "the", "be", "to", "of", "and", "a", "in", "that", "have", "i", "it", "for", "not", "on",
     "with", "he", "as", "you", "do", "at", "this", "is", "hello", "please", "thanks", "thank", "we",
     "will", "can", "could", "should", "would", "project", "meeting", "message", "today", "tomorrow",
   ]
-  static let phrases = [
+  nonisolated static let phrases = [
     "thank you", "please let me know", "let me know", "as soon as possible", "for your reference",
     "best regards", "good morning", "good afternoon", "happy to help", "sounds good",
     "see you soon", "talk to you later",
   ]
-  private struct EnglishIndex {
+  private struct EnglishIndex: Sendable {
     let words: [String]
     let prefixes: [String: [Int]]
     let lengths: [Int: [Int]]
   }
-  private static let englishIndex: EnglishIndex = {
+  nonisolated private static let englishIndex: EnglishIndex = {
     let words = english + phrases
     var prefixes: [String: [Int]] = [:], lengths: [Int: [Int]] = [:]
     for (index, word) in words.enumerated() {
@@ -132,14 +186,17 @@ enum InputLexicon {
       corrected = Array(sorted(nearby.map { index.words[$0] }.filter { oneEdit(query, $0.lowercased()) }).prefix(6))
     } else { corrected = [] }
     let customMatches = custom.filter { $0.lowercased().hasPrefix(query) }
-    var seen: Set<String> = []
-    return (customMatches + [prefix] + matches + corrected).filter {
+    // Space/return commit the first choice. Keep the exact typed text there,
+    // even when a custom word or a learned completion ranks above it.
+    var seen: Set<String> = [query]
+    let suggestions = (customMatches + matches + corrected).filter {
       seen.insert($0.lowercased()).inserted
     }.map { word in
       prefix == prefix.uppercased()
         ? word.uppercased()
         : prefix.first?.isUppercase == true ? word.prefix(1).uppercased() + word.dropFirst() : word
     }
+    return [prefix] + suggestions
   }
   private static func oneEdit(_ left: String, _ right: String) -> Bool {
     let a = Array(left)

@@ -83,6 +83,37 @@ final class KeyboardSetupTests: XCTestCase {
     }
   }
 
+  func testPermissionTimeoutRetriesOnlyOnceAndRejectsStaleProofs() async throws {
+    try withFixture { defaults, mailbox in
+      let setup = KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox)
+      setup.beginVerification(.fullAccess)
+      let original = setup.request
+      XCTAssertTrue(setup.retryPermissionCheck(ifPending: original))
+      let retry = setup.request
+      XCTAssertNotEqual(original, retry)
+      XCTAssertFalse(setup.retryPermissionCheck(ifPending: original))
+      XCTAssertFalse(setup.retryPermissionCheck(ifPending: retry))
+      setup.acceptInputProof(KeyboardSetupInputProof.response(original, fullAccess: true), request: original)
+      XCTAssertNil(setup.result)
+      setup.acceptInputProof(KeyboardSetupInputProof.response(retry, fullAccess: false), request: retry)
+      XCTAssertEqual(setup.result, .accessDenied)
+      XCTAssertFalse(setup.retryPermissionCheck(ifPending: retry))
+      XCTAssertFalse(setup.hasCompletedBefore)
+
+      setup.beginVerification(.fullAccess)
+      XCTAssertTrue(setup.retryPermissionCheck(ifPending: setup.request))
+      try mailbox.confirmFromKeyboard(hasFullAccess: true)
+      setup.checkCompletion()
+      XCTAssertEqual(setup.result, .accessGranted)
+      XCTAssertFalse(setup.isComplete)
+      setup.beginVerification(.keyboardSwitch)
+      XCTAssertFalse(setup.retryPermissionCheck(ifPending: setup.request))
+      setup.cancelVerification()
+      XCTAssertFalse(setup.retryPermissionCheck(ifPending: ""))
+      XCTAssertFalse(setup.hasCompletedBefore)
+    }
+  }
+
   func testOnlyFreshSwitchReceiptPersistsCompletion() async throws {
     try withFixture { defaults, mailbox in
       let setup = KeyboardSetupCoordinator(defaults: defaults, mailbox: mailbox)
