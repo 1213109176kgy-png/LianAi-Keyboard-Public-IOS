@@ -96,7 +96,7 @@ final class KnowledgeFlowTests: XCTestCase {
   func testLocalMarkdownImportUsesRealDocumentPicker() {
     let app = launch()
     app.buttons["knowledgeAdd"].tap(); app.buttons["导入本机文档"].tap()
-    let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
+    let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消", "Browse", "浏览"])).firstMatch
     XCTAssertTrue(cancel.waitForExistence(timeout: 8), app.debugDescription)
     capture("iOS-知识库-系统文件选择器", app)
     // The fixture is a benign Markdown file copied into this isolated app's

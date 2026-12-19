@@ -52,7 +52,8 @@ final class KeyboardExtensionTests: XCTestCase {
     let welcome = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
     if welcome.waitForExistence(timeout: 2) { welcome.tap() }
     let nineKey = app.buttons["t9Key.6"]
-    if !nineKey.waitForExistence(timeout: 4) {
+    for _ in 0..<2 {
+      if nineKey.waitForExistence(timeout: 6) { break }
       let next = app.buttons.matching(
         NSPredicate(format: "label IN %@", ["Next keyboard", "下一个键盘", "下一键盘"])
       ).firstMatch

@@ -64,7 +64,7 @@ final class AppFlowTests: XCTestCase {
     app.buttons["键盘"].tap()
     app.buttons["试用键盘"].tap()
     let visible = NSPredicate(format: "exists == true AND hittable == true")
-    XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: visible, object: app.buttons["MNO"])], timeout: 10), .completed)
+    XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: visible, object: app.buttons["t9Key.6"])], timeout: 10), .completed)
     capture("主题-暗色真实键盘", app)
     app.terminate()
     let restored = launch("layout")
