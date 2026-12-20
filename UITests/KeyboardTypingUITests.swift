@@ -320,6 +320,56 @@ final class KeyboardTypingUITests: XCTestCase {
     assertInput("@你" + mark, in: app)
   }
 
+  func testCustomStyleIsolationAndCancel() {
+    let app = openKeyboard()
+    let selector = app.buttons["aiStyleSelector"]
+    let custom = app.buttons["aiCustomStyle"]
+    let input = app.staticTexts["styleInput"]
+    let done = app.buttons["styleDone"]
+    app.buttons["keyboardMode.帮你回"].tap()
+    selector.tap()
+    XCTAssertTrue(custom.waitForExistence(timeout: 4))
+    XCTAssertGreaterThanOrEqual(custom.frame.minY, app.buttons["aiSelection.简短"].frame.maxY)
+    capture("帮你回-自定义位于预设下方", in: app)
+    custom.tap()
+    XCTAssertTrue(input.waitForExistence(timeout: 4))
+    XCTAssertFalse(done.isEnabled)
+    type("64", in: app, nineKey: true)
+    app.scrollViews["keyboardCandidateScroll"].buttons["你"].tap()
+    XCTAssertEqual(input.label, "你│")
+    capture("帮你回-自定义编辑", in: app)
+    done.tap()
+    XCTAssertEqual(selector.label, "回复风格：自定义")
+    app.buttons["keyboardMode.超会说"].tap()
+    type("64", in: app, nineKey: true)
+    app.scrollViews["keyboardCandidateScroll"].buttons["你"].tap()
+    selector.tap()
+    custom.tap()
+    XCTAssertFalse(done.isEnabled)
+    app.buttons["keyboardLayoutSwitch"].tap()
+    type("nihao", in: app, nineKey: false)
+    app.scrollViews["keyboardCandidateScroll"].buttons["你好"].tap()
+    XCTAssertEqual(input.label, "你好│")
+    done.tap()
+    XCTAssertTrue(app.buttons["t9Key.6"].exists)
+    XCTAssertEqual(app.staticTexts["keyboardAIDraft"].label, "你│")
+    XCTAssertEqual(selector.label, "话术风格：自定义")
+    selector.tap()
+    custom.tap()
+    XCTAssertEqual(input.label, "你好│")
+    app.buttons["keyboardEnter"].tap()
+    app.buttons["styleCancel"].tap()
+    selector.tap()
+    custom.tap()
+    XCTAssertEqual(input.label, "你好│")
+    app.buttons["styleCancel"].tap()
+    app.buttons["keyboardMode.帮你回"].tap()
+    selector.tap()
+    custom.tap()
+    XCTAssertEqual(input.label, "你│")
+    assertInput("", in: app)
+  }
+
   func testSuperSpeakSubmitSelectedPolishToSendField() {
     let app = openKeyboard(sendTest: true)
     app.buttons["keyboardMode.超会说"].tap()

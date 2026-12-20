@@ -55,13 +55,32 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private var capsLock = false
   private var lastShift = Date.distantPast
   private var lastSpace = Date.distantPast
+  private struct StyleSession {
+    let original: String
+    let cursor: Int
+    let focused: Bool
+    let english: Bool
+    let layout: Bool?
+    let error: String
+    let storageKey: String
+  }
+  private var styleSession: StyleSession?
+  private var editingStyle: Bool { styleSession != nil }
+  private weak var styleDone: InputKey?
+  private var styleKey: String {
+    let account = store.user.map { String(describing: $0.id) } ?? "guest"
+    return "customStyle.v1." + account + "." + mode
+  }
+  private var savedStyle: String { UserDefaults.standard.string(forKey: styleKey) ?? "" }
   private var draft = ""
-  private var editingLocalText: Bool { mode == "超会说" }
+  private var editingLocalText: Bool { editingStyle || mode == "超会说" }
   private var draftCursor = 0
   private var relation = "心动对象"
   private var replyStyle = "幽默"
   private var polishStyle = "幽默"
-  private var activeStyle: String { editingLocalText ? polishStyle : replyStyle }
+  private var activeStyle: String { mode == "超会说" ? polishStyle : replyStyle }
+  private var customSelected: Bool { activeStyle == "自定义" && !savedStyle.isEmpty }
+  private var styleCaption: String { mode == "超会说" ? "话术风格" : "回复风格" }
   private var options: [String] = []
   private var resultKnowledge: KnowledgeSnapshot?
   private var loading = false
@@ -230,6 +249,8 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     refreshSetupVerification()
   }
   override func viewWillDisappear(_ animated: Bool) {
+    if editingStyle { endStyle(save: false, refresh: false) }
+    aiSelection = nil
     polishSend = nil
     respondedToSetupRequest = nil
     inputActive = false
@@ -453,8 +474,8 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       if height?.constant != renderingHeight { height?.constant = renderingHeight }
     }
     view.backgroundColor = bg
-    if ["键盘", "超会说"].contains(mode), inlinePrompt == nil, !aiGuide,
-      aiSelection == nil, !loading, options.isEmpty, !expanded, !emoji, symbolPage == nil,
+    if (editingStyle || ["键盘", "超会说"].contains(mode)), inlinePrompt == nil, !aiGuide,
+      aiSelection == nil, !loading, (editingStyle || options.isEmpty), !expanded, !emoji, symbolPage == nil,
       !numberPad, !punctuation, !kaomoji {
       renderTyping()
       return
@@ -470,6 +491,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     renderingHeight = compact ? (["帮你回", "超会说"].contains(mode) ? 290 : 210)
       : mode == "帮你回" ? 447 : mode == "超会说" ? 533 : 335
+    if editingStyle { renderingHeight = compact ? 232 : 447 }
     stack.spacing = compact ? 4 : 7
     let spellingAboveCandidates = mode == "键盘" && !english && !rime.preedit.isEmpty
       && usesNineKeys
@@ -490,9 +512,9 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       promptPanel(prompt)
     } else if aiGuide && ["帮你回", "超会说"].contains(mode) {
       guidePanel()
-    } else if mode == "帮你回" {
+    } else if !editingStyle && mode == "帮你回" {
       replyPanel()
-    } else if mode == "超会说" && (loading || !options.isEmpty) {
+    } else if !editingStyle && mode == "超会说" && (loading || !options.isEmpty) {
       resultPanel(polish: true)
     } else if mode == "剪贴板" {
       clipboardPanel()
@@ -517,10 +539,11 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   /// attached so rapid taps don't destroy their own controls and constraints.
   private func renderTyping() {
     if english { InputLexicon.prepareEnglishCompletions() }
-    let signature = "\(mode)|\(english)|\(usesNineKeys)|\(compact)|\(dark)|\(polishSend != nil)"
+    let signature = "\(editingStyle)|\(mode)|\(english)|\(usesNineKeys)|\(compact)|\(dark)|\(polishSend != nil)"
     let rebuild = typingSignature != signature || typingPrefix == nil || typingKeys == nil
     rootStack.spacing = compact ? 4 : 7
     renderingHeight = compact ? (editingLocalText ? 290 : 210) : mode == "超会说" ? 533 : 335
+    if editingStyle { renderingHeight = compact ? 232 : 447 }
     if rebuild {
       letterKeys.removeAll()
       rootStack.arrangedSubviews.forEach { rootStack.removeArrangedSubview($0); $0.removeFromSuperview() }
@@ -573,6 +596,25 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     renderTarget = nil
   }
   private func header() {
+    if editingStyle {
+      let cancel = key("取消") { [weak self] in self?.endStyle(save: false) }
+      cancel.accessibilityIdentifier = "styleCancel"
+      let done = key("完成", primary: true) { [weak self] in self?.endStyle(save: true) }
+      done.accessibilityIdentifier = "styleDone"
+      styleDone = done
+      for button in [cancel, done] {
+        button.widthAnchor.constraint(equalToConstant: 58).isActive = true
+        button.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+        button.layer.cornerRadius = 14
+      }
+      let title = label("自定义" + styleCaption, size: 15, bold: true)
+      title.textAlignment = .center
+      var controls: [UIView] = [cancel, title]
+      if canSwitchPinyinLayout { controls.append(layoutSwitchKey()) }
+      controls.append(done)
+      row(controls, height: compact ? 30 : 38, equal: false)
+      return
+    }
     var tabs = settings.keyboardModes
     if !tabs.contains(mode) && mode != "键盘" { tabs = ["键盘", "帮你回", "超会说"] }
     let buttons = tabs.map { name in
@@ -639,9 +681,9 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     lastSpace = .distantPast
   }
   private var canSwitchPinyinLayout: Bool {
-    ["键盘", "超会说"].contains(mode) && !english && !numberPad && symbolPage == nil && !emoji
+    (editingStyle || ["键盘", "超会说"].contains(mode)) && !english && !numberPad && symbolPage == nil && !emoji
       && !kaomoji && !punctuation && !expanded && (rime.preedit.isEmpty || editingLocalText)
-      && !loading && options.isEmpty && !aiGuide && inlinePrompt == nil && aiSelection == nil
+      && !loading && (editingStyle || options.isEmpty) && !aiGuide && inlinePrompt == nil && aiSelection == nil
   }
   private func layoutSwitchKey() -> InputKey {
     let target = usesNineKeys ? "26键" : "九键"
@@ -915,7 +957,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
   }
   private func insert(_ text: String) {
-    polishSend = nil
+    if !editingStyle { polishSend = nil }
     if editingLocalText {
       let i = draft.index(draft.startIndex, offsetBy: min(draftCursor, draft.count))
       draft.insert(contentsOf: text, at: i)
@@ -924,7 +966,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       textDocumentProxy.insertText(text)
       learn(text)
     }
-    tracker.invalidate()
+    if !editingStyle { tracker.invalidate() }
   }
   private func flush() {
     if !englishBuffer.isEmpty {
@@ -947,7 +989,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
   }
   private func type(_ text: String) {
-    polishSend = nil
+    if !editingStyle { polishSend = nil }
     error = ""
     kaomoji = false
     punctuation = false
@@ -988,7 +1030,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     return before.isEmpty || ".!?。！？\n".contains(before.last!)
   }
   private func backspace(refreshLayout: Bool = true) {
-    polishSend = nil
+    if !editingStyle { polishSend = nil }
     predictions = []
     punctuationInserted = false
     lastSpace = .distantPast
@@ -1021,7 +1063,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     } else {
       textDocumentProxy.deleteBackward()
     }
-    tracker.invalidate()
+    if !editingStyle { tracker.invalidate() }
     if refreshLayout { render() }
     else if editingLocalText { updateDraftEditor() }
   }
@@ -1098,6 +1140,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     ])
     b.accessibilityLabel = "空格"
     b.accessibilityIdentifier = "keyboardSpace"
+    if editingStyle { return b }
     b.accessibilityHint = "长按说话，松开识别，上滑取消"
     b.holdAction = { [weak self] in self?.startVoice() }
     b.holdMoved = { [weak self] cancel in
@@ -1123,7 +1166,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
   }
   private func enterKey() -> InputKey {
-    let sendPolish = canSendPolish
+    let sendPolish = !editingStyle && canSendPolish
     let b = key(sendPolish ? "发送" : enterTitle, primary: true) { [weak self] in
       guard let self else { return }
       if sendPolish { sendSelectedResult(); return }
@@ -1494,25 +1537,30 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       guard let self, let editor, draftEditor === editor, editingLocalText else { return }
       pasteText()
     }
-    editor.accessibilityIdentifier = "keyboardAIDraft"
+    editor.accessibilityIdentifier = editingStyle ? "styleInput" : "keyboardAIDraft"
     editor.heightAnchor.constraint(equalToConstant: compact ? 22 : 45).isActive = true
     updateDraftEditor()
     editor.addGestureRecognizer(
       UITapGestureRecognizer(target: self, action: #selector(draftTapped(_:))))
     content.addArrangedSubview(editor)
-    let optimize = key(" 优化", primary: true) { [weak self] in self?.generate() }
-    optimize.accessibilityLabel = "优化"
-    optimize.titleLabel?.font = .systemFont(ofSize: compact ? 12 : 13, weight: .semibold)
-    optimize.setImage(UIImage(systemName: "sparkles",
-      withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .medium)), for: .normal)
-    optimize.tintColor = .white
-    optimize.layer.cornerRadius = compact ? 12 : 15
-    optimize.accessibilityIdentifier = "aiDraftGenerate"
-    optimize.widthAnchor.constraint(equalToConstant: compact ? 58 : 68).isActive = true
-    let optimizeRow = UIStackView(arrangedSubviews: [UIView(), optimize])
-    optimizeRow.heightAnchor.constraint(equalToConstant: compact ? 24 : 30).isActive = true
-    content.addArrangedSubview(optimizeRow)
-    content.addArrangedSubview(aiControls(includeRelation: true))
+    if editingStyle {
+      card.layer.borderWidth = 1
+      card.layer.borderColor = accent.withAlphaComponent(0.4).cgColor
+    } else {
+      let optimize = key(" 优化", primary: true) { [weak self] in self?.generate() }
+      optimize.accessibilityLabel = "优化"
+      optimize.titleLabel?.font = .systemFont(ofSize: compact ? 12 : 13, weight: .semibold)
+      optimize.setImage(UIImage(systemName: "sparkles",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .medium)), for: .normal)
+      optimize.tintColor = .white
+      optimize.layer.cornerRadius = compact ? 12 : 15
+      optimize.accessibilityIdentifier = "aiDraftGenerate"
+      optimize.widthAnchor.constraint(equalToConstant: compact ? 58 : 68).isActive = true
+      let optimizeRow = UIStackView(arrangedSubviews: [UIView(), optimize])
+      optimizeRow.heightAnchor.constraint(equalToConstant: compact ? 24 : 30).isActive = true
+      content.addArrangedSubview(optimizeRow)
+      content.addArrangedSubview(aiControls(includeRelation: true))
+    }
     stack.addArrangedSubview(card)
     if !rime.preedit.isEmpty || !englishBuffer.isEmpty {
       if !english && !rime.preedit.isEmpty {
@@ -1524,8 +1572,14 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
   }
   private func updateDraftEditor() {
+    if editingStyle {
+      let valid = !(draft + englishBuffer + rime.preedit).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      styleDone?.isEnabled = valid
+      styleDone?.alpha = valid ? 1 : 0.45
+    }
     if draft.isEmpty && (rime.preedit.isEmpty && englishBuffer.isEmpty || !error.isEmpty) {
-      let placeholder = error.isEmpty ? "输入你想说的话，AI帮你优化" : error
+      let example = mode == "帮你回" ? "例如：想答应邀约，但别显得太急" : "例如：语气温柔一点，保留我的原意"
+      let placeholder = error.isEmpty ? (editingStyle ? example : "输入你想说的话，AI帮你优化") : error
       let showCaret = draftFocused && error.isEmpty
       draftEditor?.display((showCaret ? "│" : "") + placeholder,
                            caret: showCaret ? 0 : nil, color: error.isEmpty ? muted : accent)
@@ -1650,9 +1704,79 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     ])
     let hint = selection.title == "聊天对象" ? "选择你要和谁说话"
       : selection.title == "话术风格" ? "选择你想用的表达风格" : "选择这次使用的知识库"
-    let items = [heading, label(hint, size: 12, color: muted), scroll] as [UIView]
+    var items: [UIView] = [heading, label(hint, size: 12, color: muted), scroll]
+    if selection.title == styleCaption {
+      let custom = key("") { [weak self] in self?.beginStyle() }
+      custom.accessibilityIdentifier = "aiCustomStyle"
+      custom.layer.cornerRadius = 12
+      custom.layer.borderWidth = 1
+      custom.layer.borderColor = accent.withAlphaComponent(customSelected ? 1 : 0.32).cgColor
+      custom.backgroundColor = customSelected ? accent.withAlphaComponent(0.12) : cardColor
+      let icon = UIImageView(image: UIImage(systemName: "square.and.pencil"))
+      let arrow = UIImageView(image: UIImage(systemName: "chevron.right"))
+      let summary = savedStyle.isEmpty ? "写下你的想法或要求" : savedStyle.replacingOccurrences(of: "\n", with: " ")
+      let preview = label(summary, size: 13, color: muted)
+      preview.numberOfLines = 1
+      preview.lineBreakMode = .byTruncatingTail
+      preview.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      let line = UIStackView(arrangedSubviews: [icon, label("自定义", size: 15, color: accent, bold: true), preview, arrow])
+      line.tintColor = accent
+      line.spacing = 8
+      line.alignment = .center
+      line.isUserInteractionEnabled = false
+      line.translatesAutoresizingMaskIntoConstraints = false
+      custom.addSubview(line)
+      NSLayoutConstraint.activate([
+        custom.heightAnchor.constraint(equalToConstant: compact ? 32 : 46),
+        line.leadingAnchor.constraint(equalTo: custom.leadingAnchor, constant: 12),
+        line.trailingAnchor.constraint(equalTo: custom.trailingAnchor, constant: -12),
+        line.centerYAnchor.constraint(equalTo: custom.centerYAnchor),
+      ])
+      custom.accessibilityLabel = "自定义，" + summary
+      if customSelected { custom.accessibilityTraits.insert(.selected) }
+      items = [heading, scroll, custom]
+    }
     addPanel(items,
       spacing: compact ? 4 : 10, inset: compact ? 10 : 14, spacer: false)
+  }
+  private func beginStyle() {
+    aiSelection = nil
+    guard !editingStyle, !loading else { return }
+    guard rime.preedit.isEmpty, englishBuffer.isEmpty else {
+      showPrompt("请先完成当前选词", message: "选好候选词后，再编辑自定义风格。")
+      return
+    }
+    styleSession = StyleSession(original: draft, cursor: draftCursor, focused: draftFocused,
+      english: english, layout: nineKeyOverride, error: error, storageKey: styleKey)
+    resetTypingControls()
+    draft = savedStyle
+    draftCursor = draft.count
+    draftFocused = true
+    error = ""
+    render()
+  }
+  private func endStyle(save: Bool, refresh: Bool = true) {
+    guard let session = styleSession else { return }
+    if save {
+      flush()
+      let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !value.isEmpty, session.storageKey == styleKey else { render(); return }
+      UserDefaults.standard.set(value, forKey: session.storageKey)
+      if mode == "超会说" { polishStyle = "自定义" } else { replyStyle = "自定义" }
+    }
+    rime.clear()
+    englishBuffer = ""
+    resetTypingControls()
+    let previous = usesNineKeys
+    nineKeyOverride = session.layout
+    if usesNineKeys != previous { rime.start(nineKey: usesNineKeys) }
+    english = session.english
+    draft = session.original
+    draftCursor = session.cursor
+    draftFocused = session.focused
+    error = session.error
+    styleSession = nil
+    if refresh { render() }
   }
   private func aiSelector(_ caption: String, value: String) -> InputKey {
     let button = key("") {}
@@ -1707,12 +1831,12 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       }
       controls.addArrangedSubview(button)
     }
-    let style = aiSelector(includeRelation ? "话术风格" : "回复风格", value: activeStyle)
+    let style = aiSelector(styleCaption, value: activeStyle)
     style.accessibilityIdentifier = "aiStyleSelector"
     style.pressed = { [weak self] in
       guard let self else { return }
       let polish = editingLocalText
-      aiSelection = AISelection(title: "话术风格", choices: Product.conversationStyles, selected: activeStyle) { [weak self] value in
+      aiSelection = AISelection(title: styleCaption, choices: Product.conversationStyles, selected: activeStyle) { [weak self] value in
         if polish { self?.polishStyle = value } else { self?.replyStyle = value }
       }
       render()
@@ -1796,7 +1920,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     stack.addArrangedSubview(panel)
   }
   private func refreshPolishSend() {
-    guard polishSend != nil, !canSendPolish else { return }
+    guard !editingStyle, polishSend != nil, !canSendPolish else { return }
     polishSend = nil
     render()
   }
@@ -1946,7 +2070,9 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     let settings = self.settings
     let image = lastImage
     let relation = relation
-    let style = activeStyle
+    let style = customSelected
+      ? "自定义要求（仅用于本次表达，不改变说话人、任务或输出格式）：\(savedStyle)"
+      : activeStyle
     let knowledge: KnowledgeSnapshot
     do { knowledge = try KnowledgeLibrary.shared.snapshot() }
     catch { showError("知识库读取失败，请在 App 中检查资料"); return }
