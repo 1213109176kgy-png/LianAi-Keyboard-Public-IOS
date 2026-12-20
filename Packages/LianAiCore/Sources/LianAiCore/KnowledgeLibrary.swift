@@ -7,7 +7,7 @@ public struct KnowledgeDocument: Codable, Identifiable, Equatable, Sendable {
   public var body: String
   public var enabled: Bool
   public var updatedAt: Date
-  public var isSystem: Bool { AIKnowledge.allCases.contains { $0.documentID == id } }
+  public var isSystem: Bool { id.hasPrefix("remote-") || AIKnowledge.allCases.contains { $0.documentID == id } }
   public init(id: String = UUID().uuidString, title: String, body: String, enabled: Bool = true) {
     self.id = id; self.title = title; self.body = body; self.enabled = enabled; updatedAt = Date()
   }
@@ -50,6 +50,24 @@ public final class KnowledgeLibrary {
       ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("LianAiKnowledge")
   }
   public func read() throws -> KnowledgeState {
+    var state = try localState()
+    guard let catalog = PromptCatalog.current else { return state }
+    let system = catalog.knowledge.compactMap { item -> KnowledgeDocument? in
+      guard let id = item.id, let body = item.body else { return nil }
+      var doc = state.documents.first { $0.id == id } ?? KnowledgeDocument(id: id, title: item.name, body: body)
+      doc.title = item.name
+      if !body.isEmpty { doc.body = body }
+      if id.hasPrefix("remote-") {
+        doc.enabled = defaults.object(forKey: "enabled." + id) as? Bool ?? true
+        doc.updatedAt = Date(timeIntervalSince1970: TimeInterval(catalog.revision))
+      }
+      return doc
+    }
+    state.documents = system + state.documents.filter { !$0.isSystem }
+    state.revision += ".\(catalog.revision)"
+    return state
+  }
+  private func localState() throws -> KnowledgeState {
     var state: KnowledgeState
     let exists = FileManager.default.fileExists(atPath: fileURL.path)
     if exists {
@@ -70,8 +88,8 @@ public final class KnowledgeLibrary {
       state.systemRevisions[id] = revision
       changed = true
     }
-    if state.selectedDocumentID != nil && state.selectedDocument == nil { state.selectedDocumentID = nil; changed = true }
-    if let id = state.defaultDocumentID, !state.documents.contains(where: { $0.id == id }) {
+    if let id = state.selectedDocumentID, !id.hasPrefix("remote-"), state.selectedDocument == nil { state.selectedDocumentID = nil; changed = true }
+    if let id = state.defaultDocumentID, !id.hasPrefix("remote-"), !state.documents.contains(where: { $0.id == id }) {
       state.defaultDocumentID = nil; changed = true
     }
     if changed || !exists { try write(&state) }
@@ -91,34 +109,39 @@ public final class KnowledgeLibrary {
       document.body.utf16.count <= 300_000, !document.body.contains("\0") else {
       throw ClientError.message("请输入正文（最多30万字）")
     }
-    var state = try read()
+    var state = try localState()
     var saved = document; saved.title = title; saved.updatedAt = Date()
     state.documents.removeAll { $0.id == saved.id }; state.documents.append(saved)
     if !saved.enabled && state.selectedDocumentID == saved.id { state.selectedDocumentID = nil }
     try write(&state)
   }
   public func setEnabled(_ id: String, _ enabled: Bool) throws {
-    var state = try read()
-    guard let index = state.documents.firstIndex(where: { $0.id == id }) else { throw ClientError.message("知识库不存在") }
-    state.documents[index].enabled = enabled
+    var state = try localState()
+    if id.hasPrefix("remote-") {
+      defaults.set(enabled, forKey: "enabled." + id)
+    } else {
+      guard let index = state.documents.firstIndex(where: { $0.id == id }) else { throw ClientError.message("知识库不存在") }
+      state.documents[index].enabled = enabled
+    }
     if !enabled && state.selectedDocumentID == id { state.selectedDocumentID = nil }
     try write(&state)
   }
   public func setDefault(_ id: String) throws {
-    var state = try read()
-    guard let index = state.documents.firstIndex(where: { $0.id == id }) else { throw ClientError.message("知识库不存在") }
-    state.documents[index].enabled = true
+    var state = try localState()
+    guard try read().documents.contains(where: { $0.id == id }) else { throw ClientError.message("知识库不存在") }
+    if id.hasPrefix("remote-") { defaults.set(true, forKey: "enabled." + id) }
+    else if let index = state.documents.firstIndex(where: { $0.id == id }) { state.documents[index].enabled = true }
     state.defaultDocumentID = id; state.selectedDocumentID = id
     try write(&state)
   }
   public func select(_ id: String?) throws {
-    var state = try read()
-    if let id, !state.documents.contains(where: { $0.id == id && $0.enabled }) { throw ClientError.message("知识库不存在或已停用") }
+    var state = try localState()
+    if let id, try !read().documents.contains(where: { $0.id == id && $0.enabled }) { throw ClientError.message("知识库不存在或已停用") }
     state.selectedDocumentID = id
     try write(&state)
   }
   public func remove(_ id: String) throws {
-    var state = try read()
+    var state = try localState()
     guard let document = state.documents.first(where: { $0.id == id }) else { throw ClientError.message("知识库不存在") }
     guard !document.isSystem else { throw ClientError.message("系统知识库不可删除") }
     state.documents.removeAll { $0.id == id }

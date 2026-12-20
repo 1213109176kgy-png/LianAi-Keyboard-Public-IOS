@@ -8,9 +8,9 @@ struct ModelScreen: View {
   @State private var tab = "多模态模型"
   @State private var asrKey = ""
   @State private var editing = false
-  @State private var reply = ""
+  @State private var prompts = PromptDefaults(PromptCatalog.current)
   @State private var relation = "通用"
-  @State private var relationPrompt = ""
+  @State private var extra = "超会说"
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       SectionLabel("AI 大模型套餐")
@@ -70,42 +70,25 @@ struct ModelScreen: View {
       }
       SectionLabel("帮你回提示词")
       Card {
-        Hint("定义 AI 以谁的角度回复、回复什么内容。该提示词会作为系统提示词发送给文本模型。")
-        editor($reply)
-        HStack {
-          LAButton(title: "恢复默认", filled: false) { reply = Product.replyPrompt }
-          LAButton(title: "保存提示词") {
-            store.settings.replyPrompt =
-              reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-              ? Product.replyPrompt : reply
-            model.notice("帮你回提示词已保存")
-          }
-        }
+        Hint("定义 AI 以谁的角度回复、回复什么内容。保存后优先使用本机修改。")
+        promptEditor("reply", "保存提示词")
       }
       SectionLabel("超会说关系提示词")
       Card {
-        Hint("为每一种聊天对象配置独立的系统提示词。键盘选择关系后，AI会自动使用对应配置。")
-        ChoiceField(title: "选择聊天关系", choices: Product.relations, value: $relation)
-        editor($relationPrompt)
-        HStack {
-          LAButton(title: "恢复默认", filled: false) {
-            relationPrompt = Product.relationPrompts[relation] ?? ""
-          }
-          LAButton(title: "保存当前关系") {
-            store.settings.relationPrompts[relation] =
-              relationPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-              ? Product.relationPrompts[relation] : relationPrompt
-            model.notice("\(relation) 提示词已保存")
-          }
+        ChoiceField(title: "选择聊天关系", choices: prompts.relations, value: $relation)
+        promptEditor("relations/" + relation, "保存当前关系")
+      }
+      SectionLabel("其他提示词")
+      Card {
+        ChoiceField(title: "选择提示词", choices: prompts.editors.map { $0.0 }, value: $extra)
+        if let key = prompts.editors.first(where: { $0.0 == extra })?.1 {
+          promptEditor(key, "保存提示词")
         }
       }
     }.onAppear {
       expanded = store.settings.endpoint != nil
       asrKey = SecretStore.read(key: "asrKey") ?? ""
-      reply = store.settings.replyPrompt
-      relationPrompt = store.settings.relationPrompts[relation] ?? ""
-    }.onChange(of: relation) { _, value in
-      relationPrompt = store.settings.relationPrompts[value] ?? ""
+      if !prompts.relations.contains(relation) { relation = prompts.relations[0] }
     }.appModal(isPresented: $editing) {
       ScrollView {
         VStack(spacing: 12) {
@@ -119,11 +102,36 @@ struct ModelScreen: View {
       }.background(LA.background)
     }
   }
-  private func editor(_ text: Binding<String>) -> some View {
-    TextEditor(text: text).font(.system(size: 12)).scrollContentBackground(.hidden).frame(
-      height: 112
-    ).padding(10).background(LA.panel, in: RoundedRectangle(cornerRadius: 12))
+  private func promptEditor(_ key: String, _ label: String) -> some View {
+    PromptTextEditor(promptKey: key, label: label, defaults: prompts).id(key)
+  }
+}
+
+private struct PromptTextEditor: View {
+  @EnvironmentObject var store: SharedStore
+  @EnvironmentObject var model: AppModel
+  let promptKey: String
+  let label: String
+  let defaults: PromptDefaults
+  @State private var text = ""
+  var body: some View {
+    TextEditor(text: $text).font(.system(size: 12)).scrollContentBackground(.hidden)
+      .frame(height: 112).padding(10).background(LA.panel, in: RoundedRectangle(cornerRadius: 12))
       .overlay(RoundedRectangle(cornerRadius: 12).stroke(LA.key, lineWidth: 1))
+      .onAppear { text = defaults.value(promptKey, store.settings) }
+    HStack {
+      LAButton(title: "恢复默认", filled: false) {
+        store.settings.savePrompt(defaults.storageKey(promptKey), nil)
+        text = defaults.base(promptKey)
+        model.notice("已恢复默认，将跟随后台更新")
+      }
+      LAButton(title: label) {
+        guard text.utf16.count <= 3000 else { model.notice("提示词不能超过 3000 字"); return }
+        store.settings.savePrompt(defaults.storageKey(promptKey), text)
+        text = defaults.value(promptKey, store.settings)
+        model.notice("提示词已保存")
+      }
+    }
   }
 }
 struct ModelEditor: View {

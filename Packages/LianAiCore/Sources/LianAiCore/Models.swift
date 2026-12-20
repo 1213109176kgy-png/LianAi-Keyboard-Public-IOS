@@ -115,6 +115,7 @@ public struct Settings: Codable, Sendable {
   public var optimizeExpression = false
   public var endpoint: Endpoint?
   public var asrConfigured = false
+  public var promptOverrides: [String: String]?
   public var replyPrompt = Product.replyPrompt
   public var relationPrompts = Product.relationPrompts
   public var professional: [Word] = []

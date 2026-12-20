@@ -72,6 +72,9 @@ struct RootView: View {
         model.presentInitialKeyboardSetup()
         await model.refreshSubscription()
       }
+      .task(id: scenePhase) {
+        if scenePhase == .active { await PromptCatalog.refresh() }
+      }
       .onChange(of: store.user?.id) { _, _ in
         KeyboardVoiceService.shared.stop(message: "账号已变更，请重新开启语音会话")
       }

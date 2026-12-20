@@ -196,7 +196,7 @@ public actor APIClient {
     return (try endpoint.validatedURL(), key, endpoint.model, endpoint.thinking, false)
   }
   public func suggestions(
-    text: String, relation: String?, settings: Settings, key: String?, token: String?, reference: String = "", style: String = "幽默"
+    text: String, relation: String?, settings: Settings, key: String?, token: String?, reference: String = "", style: String = "幽默", prompts: PromptDefaults = PromptDefaults(nil)
   ) async throws -> [String] {
     let feature = relation == nil ? "reply" : "polish"
     let (url, credential, model, thinking, official) = try await route(
@@ -204,10 +204,10 @@ public actor APIClient {
     var system: String
     if let relation {
       system =
-        "你是恋爱沟通助手。用户面对的关系是：\(relation)。关系专属要求：\(settings.relationPrompts[relation] ?? Product.relationPrompts["通用"]!) 请从用户本人的角度，把用户想说的原话润色为3种自然、真诚、可直接发送的表达。保持人称、事实和意图，不要把原话当成对方的消息来回答。只输出JSON字符串数组，必须正好3项，不要解释。"
+        "\(prompts.value("polish", settings))用户面对的关系是：\(relation)。关系专属要求：\(prompts.value("relations/" + relation, settings)) 请从用户本人的角度，把用户想说的原话润色为3种自然、真诚、可直接发送的表达。保持人称、事实和意图，不要把原话当成对方的消息来回答。只输出JSON字符串数组，必须正好3项，不要解释。"
     } else {
       system =
-        settings.replyPrompt + "\n请针对对方消息生成3条语气和表达方式不同、均可直接发送的回复。只输出JSON字符串数组，必须正好3项，不要分析和解释。"
+        prompts.value("reply", settings) + "\n请针对对方消息生成3条语气和表达方式不同、均可直接发送的回复。只输出JSON字符串数组，必须正好3项，不要分析和解释。"
     }
     system += "\n用户选择的话术风格：\(style)。遵循该风格，保持原意与事实，不虚构信息。"
     if !reference.isEmpty { system += AIKnowledge.safetyRule }
@@ -220,21 +220,23 @@ public actor APIClient {
       temperature: relation == nil ? 0.8 : 0.75)
     return try Suggestions.parse(content)
   }
-  public func vision(image: Data, settings: Settings, key: String?, token: String?) async throws
+  public func vision(image: Data, settings: Settings, key: String?, token: String?, visionPrompt: String = "") async throws
     -> VisionResult
   {
     guard image.count <= 6_000_000 else { throw ClientError.message("图片过大，请换一张截图") }
     let (url, credential, model, thinking, official) = try await route(
       feature: "vision", endpoint: settings.endpoint, key: key, token: token)
     if official {
+      var payload = ["imageBase64": image.base64EncodedString(), "mime": "image/jpeg"]
+      if !visionPrompt.isEmpty { payload["visionPrompt"] = visionPrompt }
       var result = try await send(
         VisionResult.self, url: url, token: credential,
-        body: ["imageBase64": image.base64EncodedString(), "mime": "image/jpeg"])
+        body: payload)
       result.replies = try Suggestions.validate(result.replies)
       return result
     }
     let system =
-      "识别聊天截图中对方最新的话，以用户本人的第一人称生成3条自然得体的回复。只输出JSON：{\"scenario\":\"恋爱|朋友|商务|家人|其他\",\"analysis\":\"不超过20字\",\"replies\":[\"稳妥回复\",\"进阶回复\",\"巧思回复\"]}"
+      visionPrompt + "\n识别聊天截图中对方最新的话，以用户本人的第一人称生成3条自然得体的回复。只输出JSON：{\"scenario\":\"恋爱|朋友|商务|家人|其他\",\"analysis\":\"不超过20字\",\"replies\":[\"稳妥回复\",\"进阶回复\",\"巧思回复\"]}"
     let content = try await chat(
       url: url, key: credential, model: model, system: system,
       user: [
