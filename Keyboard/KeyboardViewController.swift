@@ -1618,7 +1618,9 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       content.topAnchor.constraint(equalTo: card.topAnchor, constant: inset),
       content.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -inset),
     ])
-    card.heightAnchor.constraint(equalToConstant: compact ? 200 : mode == "帮你回" ? (options.isEmpty ? 368 : 300) : mode == "超会说" ? 360 : 270).isActive = true
+    let isStyleMenu = aiSelection?.title == styleCaption
+    let panelHeight: CGFloat = mode == "帮你回" ? (options.isEmpty ? 368 : 300) : mode == "超会说" ? 360 : 270
+    card.heightAnchor.constraint(equalToConstant: compact ? 200 : isStyleMenu ? 304 : panelHeight).isActive = true
     stack.addArrangedSubview(card)
     return card
   }
@@ -1714,8 +1716,14 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       custom.backgroundColor = customSelected ? accent.withAlphaComponent(0.12) : cardColor
       let icon = UIImageView(image: UIImage(systemName: "square.and.pencil"))
       let arrow = UIImageView(image: UIImage(systemName: "chevron.right"))
+      for image in [icon, arrow] {
+        image.contentMode = .scaleAspectFit
+        image.widthAnchor.constraint(equalToConstant: image === icon ? 18 : 10).isActive = true
+        image.heightAnchor.constraint(equalToConstant: 18).isActive = true
+      }
       let summary = savedStyle.isEmpty ? "写下你的想法或要求" : savedStyle.replacingOccurrences(of: "\n", with: " ")
       let preview = label(summary, size: 13, color: muted)
+      preview.setContentHuggingPriority(UILayoutPriority(240), for: .horizontal)
       preview.numberOfLines = 1
       preview.lineBreakMode = .byTruncatingTail
       preview.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -1735,6 +1743,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       custom.accessibilityLabel = "自定义，" + summary
       if customSelected { custom.accessibilityTraits.insert(.selected) }
       items = [heading, scroll, custom]
+      if !compact { renderingHeight = 383 }
     }
     addPanel(items,
       spacing: compact ? 4 : 10, inset: compact ? 10 : 14, spacer: false)

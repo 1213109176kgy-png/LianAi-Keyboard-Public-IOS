@@ -350,6 +350,7 @@ final class KeyboardTypingUITests: XCTestCase {
     type("nihao", in: app, nineKey: false)
     app.scrollViews["keyboardCandidateScroll"].buttons["你好"].tap()
     XCTAssertEqual(input.label, "你好│")
+    capture("超会说-自定义编辑", in: app)
     done.tap()
     XCTAssertTrue(app.buttons["t9Key.6"].exists)
     XCTAssertEqual(app.staticTexts["keyboardAIDraft"].label, "你│")
