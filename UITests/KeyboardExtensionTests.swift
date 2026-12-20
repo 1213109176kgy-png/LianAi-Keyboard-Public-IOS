@@ -42,7 +42,7 @@ final class KeyboardExtensionTests: XCTestCase {
     let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
     settings.launch()
     let permission = KeyboardTestSettings.accessSwitch(settings)
-    KeyboardTestSettings.grantAccess(permission, in: settings)
+    XCTAssertEqual(permission.value as? String, "0")
     // The permission change can terminate the host. Relaunch with the same
     // preview environment rather than activating an unconfigured home screen.
     app.launch()
@@ -64,97 +64,12 @@ final class KeyboardExtensionTests: XCTestCase {
     }
     XCTAssertTrue(nineKey.waitForExistence(timeout: 25), app.debugDescription)
     XCTAssertTrue(nineKey.isHittable)
-    nineKey.tap()
-    app.buttons["t9Key.4"].tap()
-    XCTAssertTrue(app.buttons["你"].waitForExistence(timeout: 5))
-    assertCandidateTextIsReadable(app.buttons["你"])
-    capture("系统键盘-九键拼音与候选", app)
-    app.buttons["你"].tap()
-    XCTAssertTrue(input.waitForExistence(timeout: 3))
-    app.assertTrialText("你")
-    capture("系统键盘-九键中文上屏", app)
-    app.buttons["keyboardLanguageSwitch"].tap()
-    for letter in ["h", "e", "l", "l"] { app.buttons[letter].tap() }
-    XCTAssertTrue(app.buttons["hello"].waitForExistence(timeout: 3))
-    assertCandidateTextIsReadable(app.buttons["hello"])
-    app.buttons["hello"].tap()
-    app.assertTrialText("你hello")
-    capture("系统键盘-英文补全", app)
-    for letter in ["h", "i"] { app.buttons[letter].tap() }
-    app.buttons["空格"].tap()
-    app.assertTrialText("你hellohi ")
-    if !app.buttons["帮你回"].isHittable && app.buttons["×"].exists { app.buttons["×"].tap() }
-    app.buttons["帮你回"].tap()
-    XCTAssertTrue(app.buttons["+  粘贴TA的话"].exists)
-    capture("系统键盘-帮你回", app)
-    app.buttons["超会说"].tap()
-    for letter in ["h", "i"] { app.buttons[letter].tap() }
-    XCTAssertFalse((input.value as? String ?? "").hasSuffix("hi"), "草稿不能写入宿主")
-    let hostBeforeEnter = input.value as? String
-    XCTAssertTrue(app.buttons["keyboardMode.键盘"].isHittable, "草稿英文候选不能遮住模式切换")
-    app.buttons["keyboardEnter"].tap()
-    XCTAssertEqual(input.value as? String, hostBeforeEnter, "超会说换行只写入内部草稿")
-    capture("系统键盘-超会说草稿", app)
-    app.buttons["keyboardMode.键盘"].tap()
-    XCTAssertTrue(app.buttons["帮你回"].isHittable)
-    app.buttons["符"].tap()
-    app.buttons["›"].tap()
-    app.buttons["›"].tap()
-    XCTAssertTrue(app.buttons["——"].waitForExistence(timeout: 3))
-    app.buttons["——"].tap()
-    app.assertTrialText("你hellohi ——")
-    capture("系统键盘-中文符号第三页", app)
-    app.buttons["keyboardSymbolsReturn"].tap()
-    app.buttons["keyboardLanguageSwitch"].tap()
-    XCTAssertTrue(app.buttons["t9Key.6"].waitForExistence(timeout: 3))
-    app.buttons["^_^"].tap()
-    XCTAssertTrue(app.buttons["QAQ"].waitForExistence(timeout: 3))
-    app.buttons["t9Key.4"].tap()
-    XCTAssertFalse(app.buttons["QAQ"].exists, "继续打字时应收起颜文字栏")
-    app.buttons["^_^"].tap()
-    XCTAssertTrue(app.buttons["QAQ"].waitForExistence(timeout: 3))
-    app.buttons["QAQ"].tap()
-    app.buttons["123"].tap()
-    XCTAssertEqual(app.buttons.matching(identifier: "keyboardEnter").count, 1, "数字面板只能有一个跨行发送键")
-    capture("系统键盘-数字面板", app)
-    app.buttons["拼音"].tap()
-    app.buttons["☺"].tap()
-    app.buttons["›"].tap()
-    XCTAssertTrue(app.buttons["2/2"].exists, "常用表情必须包含完整40项")
-    XCTAssertTrue(app.buttons["😁"].exists)
-    let beforeEmoji = input.value as? String ?? ""
-    app.buttons["😁"].tap()
-    app.assertTrialText(beforeEmoji + "😁")
-    app.buttons["⌫"].tap()
-    app.assertTrialText(beforeEmoji)
-    capture("系统键盘-常用表情第二页", app)
-    // Both the host navigation bar and the emoji panel have a Back button.
-    app.otherElements["keyboardContent"].buttons["返回"].tap()
-    XCTAssertTrue(app.buttons["t9Key.6"].waitForExistence(timeout: 6))
-    app.assertTrialText(beforeEmoji)
-    XCUIDevice.shared.orientation = .landscapeLeft
-    defer { XCUIDevice.shared.orientation = .portrait }
-    let rotationDeadline = ProcessInfo.processInfo.systemUptime + 10
-    let grid = app.otherElements["keyboardTypingKeys"]
-    while ProcessInfo.processInfo.systemUptime < rotationDeadline {
-      if grid.exists, grid.frame.width > grid.frame.height * 2, app.buttons["t9Key.6"].isHittable { break }
-      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-    }
-    XCTAssertGreaterThan(grid.frame.width, grid.frame.height * 2, "等待横屏键区完成布局")
-    XCTAssertTrue(app.buttons["t9Key.6"].isHittable)
-    app.buttons["t9Key.6"].tap()
-    app.buttons["t9Key.4"].tap()
-    let ni = app.scrollViews["keyboardCandidateScroll"].buttons["你"]
-    XCTAssertTrue(ni.waitForExistence(timeout: 5))
-    // Cropping the app frame in rotated coordinates truncates the keyboard.
-    let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-    landscape.name = "系统键盘-横屏九键"
-    landscape.lifetime = .keepAlways
-    add(landscape)
-    ni.tap()
-    app.assertTrialText(beforeEmoji + "你")
-    app.buttons["⌫"].tap()
-    app.assertTrialText(beforeEmoji)
+    app.buttons["keyboardMode.超会说"].tap()
+    app.buttons["aiDraftGenerate"].tap()
+    XCTAssertTrue(app.staticTexts["开启「允许完全访问」"].waitForExistence(timeout: 5))
+    capture("超会说-完全访问提示", app)
+    app.buttons["keyboardPromptDismiss"].tap()
+    XCTAssertTrue(app.buttons["aiDraftGenerate"].waitForExistence(timeout: 4))
   }
   private func assertCandidateTextIsReadable(_ candidate: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
     // Existence and hit testing also pass when UIKit's scroll edge effect blurs

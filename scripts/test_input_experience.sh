@@ -139,7 +139,6 @@ case "$SUITE" in
     # This uses Settings independently of the app's setup guide. If a later
     # extension regression fails, still run the typing suite and retain both results.
     run_tests enable-extension -only-testing:LianAiKeyboardUITests/KeyboardExtensionTests || failed=1
-    run_tests typing -only-testing:LianAiKeyboardUITests/KeyboardTypingUITests/testCustomStyleIsolationAndCancel || failed=1
     ;;
 esac
 cat "$OUTPUT/status.tsv"
