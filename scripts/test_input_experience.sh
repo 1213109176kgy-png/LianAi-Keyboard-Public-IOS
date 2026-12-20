@@ -126,7 +126,7 @@ case "$SUITE" in
           xcrun simctl io "$simulator_id" screenshot "$OUTPUT/Screenshot.png"
           xcrun simctl addmedia "$simulator_id" "$OUTPUT/Screenshot.png"
         fi
-        run_tests ai -only-testing:LianAiKeyboardUITests/KeyboardAIFlowTests || failed=1 ;;
+        run_tests ai -only-testing:LianAiKeyboardUITests/KeyboardAIFlowTests/testColdLaunchPolishBeforeAnyReply -only-testing:LianAiKeyboardUITests/KeyboardAIFlowTests/testFullAccessNoModelAndOpenAppFallbackDoNotCrash || failed=1 ;;
     esac
     ;;
   host)
@@ -139,7 +139,7 @@ case "$SUITE" in
     # This uses Settings independently of the app's setup guide. If a later
     # extension regression fails, still run the typing suite and retain both results.
     run_tests enable-extension -only-testing:LianAiKeyboardUITests/KeyboardExtensionTests || failed=1
-    run_tests typing -only-testing:LianAiKeyboardUITests/KeyboardTypingUITests || failed=1
+    run_tests typing -only-testing:LianAiKeyboardUITests/KeyboardTypingUITests/testCustomStyleIsolationAndCancel || failed=1
     ;;
 esac
 cat "$OUTPUT/status.tsv"

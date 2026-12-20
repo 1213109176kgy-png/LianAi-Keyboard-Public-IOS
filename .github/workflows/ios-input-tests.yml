@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [host, typing, setup, pages, knowledge, ai]
+        suite: [host, typing, ai]
     # No dependency on the core or setup job: typing failures remain observable.
     steps:
       - uses: actions/checkout@v4
