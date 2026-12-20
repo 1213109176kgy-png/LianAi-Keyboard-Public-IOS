@@ -334,6 +334,13 @@ final class KeyboardTypingUITests: XCTestCase {
     custom.tap()
     XCTAssertTrue(input.waitForExistence(timeout: 4))
     XCTAssertFalse(done.isEnabled)
+    let title = app.staticTexts["styleEditorTitle"]
+    let cancel = app.buttons["styleCancel"]
+    let layout = app.buttons["keyboardLayoutSwitch"]
+    XCTAssertEqual(title.label, "自定义回复风格")
+    XCTAssertEqual(title.frame.minX - cancel.frame.maxX, 6, accuracy: 1)
+    XCTAssertGreaterThan(layout.frame.minX, title.frame.maxX)
+    XCTAssertLessThan(app.frame.maxX - layout.frame.maxX, 16)
     XCTAssertGreaterThan(done.frame.minX, input.frame.maxX)
     XCTAssertEqual(done.frame.midY, input.frame.midY, accuracy: 2)
     type("64", in: app, nineKey: true)
@@ -352,6 +359,8 @@ final class KeyboardTypingUITests: XCTestCase {
     type("nihao", in: app, nineKey: false)
     app.scrollViews["keyboardCandidateScroll"].buttons["你好"].tap()
     XCTAssertEqual(input.label, "你好│")
+    XCTAssertEqual(title.label, "自定义话术风格")
+    XCTAssertEqual(title.frame.minX - cancel.frame.maxX, 6, accuracy: 1)
     capture("超会说-自定义编辑", in: app)
     done.tap()
     XCTAssertTrue(app.buttons["t9Key.6"].exists)

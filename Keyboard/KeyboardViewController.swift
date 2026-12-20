@@ -603,14 +603,14 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       cancel.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
       cancel.layer.cornerRadius = 14
       let title = label("自定义" + styleCaption, size: 15, bold: true)
-      title.textAlignment = .center
-      var controls: [UIView] = [cancel, title]
+      title.textAlignment = .left
+      title.numberOfLines = 1
+      title.accessibilityIdentifier = "styleEditorTitle"
+      let space = UIView()
+      space.setContentHuggingPriority(.defaultLow, for: .horizontal)
+      title.setContentHuggingPriority(.required, for: .horizontal)
+      var controls: [UIView] = [cancel, title, space]
       if canSwitchPinyinLayout { controls.append(layoutSwitchKey()) }
-      if controls.count == 2 {
-        let balance = UIView()
-        balance.widthAnchor.constraint(equalToConstant: 58).isActive = true
-        controls.append(balance)
-      }
       row(controls, height: compact ? 30 : 38, equal: false)
       return
     }
