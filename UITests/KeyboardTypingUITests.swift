@@ -334,6 +334,8 @@ final class KeyboardTypingUITests: XCTestCase {
     custom.tap()
     XCTAssertTrue(input.waitForExistence(timeout: 4))
     XCTAssertFalse(done.isEnabled)
+    XCTAssertGreaterThan(done.frame.minX, input.frame.maxX)
+    XCTAssertEqual(done.frame.midY, input.frame.midY, accuracy: 2)
     type("64", in: app, nineKey: true)
     app.scrollViews["keyboardCandidateScroll"].buttons["你"].tap()
     XCTAssertEqual(input.label, "你│")

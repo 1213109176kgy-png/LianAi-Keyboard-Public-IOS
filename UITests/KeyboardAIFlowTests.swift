@@ -104,7 +104,9 @@ final class KeyboardAIFlowTests: XCTestCase {
     app.buttons["keyboardMode.超会说"].tap()
     app.buttons["t9Key.6"].tap(); app.buttons["t9Key.4"].tap(); app.buttons["你"].tap()
     app.buttons["aiDraftGenerate"].tap()
-    if app.buttons["keyboardPromptPrimary"].waitForExistence(timeout: 3) { app.buttons["keyboardPromptPrimary"].tap() }
+    XCTAssertTrue(app.buttons["keyboardPromptPrimary"].waitForExistence(timeout: 5))
+    capture("超会说-授权面板", app)
+    app.buttons["keyboardPromptPrimary"].tap()
     XCTAssertTrue(waitVisible(app.buttons["aiResult.0"]))
     app.buttons["aiResult.0"].tap()
     assertHost(app, "第一条话术")
@@ -200,6 +202,12 @@ final class KeyboardAIFlowTests: XCTestCase {
     app.buttons["开通会员"].tap()
     XCTAssertTrue(app.staticTexts["请打开恋爱键盘"].waitForExistence(timeout: 5) || app.staticTexts["订阅套餐"].exists || app.staticTexts["登录账号"].exists)
     capture("AI-未配置-主App引导", app)
+    if app.staticTexts["请打开恋爱键盘"].exists {
+      XCUIDevice.shared.press(.home)
+      app.activate()
+      XCTAssertTrue(app.staticTexts["订阅套餐"].waitForExistence(timeout: 8), app.debugDescription)
+      capture("主程序-会员落地页", app)
+    }
   }
 }
 

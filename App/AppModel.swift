@@ -56,7 +56,7 @@ final class AppModel: ObservableObject {
     // (including the onboarding UI test) always exercise the real first-run path.
     if ProcessInfo.processInfo.environment["LIANAI_PREVIEW_PAGE"] != nil { return }
     #endif
-    if !keyboardSetup.hasReadReminderGuide, dialog == nil { dialog = .setup }
+    if page != .subscription, !keyboardSetup.hasReadReminderGuide, dialog == nil { dialog = .setup }
   }
   var versionLabel: String {
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -168,7 +168,9 @@ final class AppModel: ObservableObject {
     }
   }
   func handle(_ url: URL) {
-    UserDefaults(suiteName: Product.group)?.removeObject(forKey: "requestedDestination")
+    let defaults = UserDefaults(suiteName: Product.group)
+    defaults?.removeObject(forKey: "requestedDestination")
+    defaults?.removeObject(forKey: "keyboardSubscriptionExpiry")
     if PaymentPolicy.isReturn(url) {
       tab(.profile)
       navigate(.subscription)
@@ -179,6 +181,7 @@ final class AppModel: ObservableObject {
     } else if url.scheme == "lianai", url.host == "models" {
       navigate(.models)
     } else if url.scheme == "lianai", url.host == "subscription" {
+      if dialog == .setup { dialog = nil }
       navigate(.subscription)
     }
   }
@@ -188,6 +191,12 @@ final class AppModel: ObservableObject {
       ["voice", "models", "subscription", "setup"].contains(destination),
       let url = URL(string: "lianai://" + destination)
     else { return }
+    if destination == "subscription", let expiry = defaults?.object(forKey: "keyboardSubscriptionExpiry") as? Date,
+      expiry <= Date() {
+      defaults?.removeObject(forKey: "requestedDestination")
+      defaults?.removeObject(forKey: "keyboardSubscriptionExpiry")
+      return
+    }
     handle(url)
   }
 }

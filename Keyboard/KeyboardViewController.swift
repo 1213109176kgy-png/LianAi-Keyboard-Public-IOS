@@ -599,19 +599,18 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     if editingStyle {
       let cancel = key("取消") { [weak self] in self?.endStyle(save: false) }
       cancel.accessibilityIdentifier = "styleCancel"
-      let done = key("完成", primary: true) { [weak self] in self?.endStyle(save: true) }
-      done.accessibilityIdentifier = "styleDone"
-      styleDone = done
-      for button in [cancel, done] {
-        button.widthAnchor.constraint(equalToConstant: 58).isActive = true
-        button.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
-        button.layer.cornerRadius = 14
-      }
+      cancel.widthAnchor.constraint(equalToConstant: 58).isActive = true
+      cancel.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+      cancel.layer.cornerRadius = 14
       let title = label("自定义" + styleCaption, size: 15, bold: true)
       title.textAlignment = .center
       var controls: [UIView] = [cancel, title]
       if canSwitchPinyinLayout { controls.append(layoutSwitchKey()) }
-      controls.append(done)
+      if controls.count == 2 {
+        let balance = UIView()
+        balance.widthAnchor.constraint(equalToConstant: 58).isActive = true
+        controls.append(balance)
+      }
       row(controls, height: compact ? 30 : 38, equal: false)
       return
     }
@@ -1539,14 +1538,24 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     }
     editor.accessibilityIdentifier = editingStyle ? "styleInput" : "keyboardAIDraft"
     editor.heightAnchor.constraint(equalToConstant: compact ? 22 : 45).isActive = true
-    updateDraftEditor()
     editor.addGestureRecognizer(
       UITapGestureRecognizer(target: self, action: #selector(draftTapped(_:))))
-    content.addArrangedSubview(editor)
     if editingStyle {
+      let done = key("完成", primary: true) { [weak self] in self?.endStyle(save: true) }
+      done.accessibilityIdentifier = "styleDone"
+      done.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+      done.layer.cornerRadius = compact ? 13 : 18
+      done.widthAnchor.constraint(equalToConstant: 62).isActive = true
+      done.heightAnchor.constraint(equalToConstant: compact ? 28 : 38).isActive = true
+      styleDone = done
+      let inputRow = UIStackView(arrangedSubviews: [editor, done])
+      inputRow.alignment = .center
+      inputRow.spacing = 10
+      content.addArrangedSubview(inputRow)
       card.layer.borderWidth = 1
       card.layer.borderColor = accent.withAlphaComponent(0.4).cgColor
     } else {
+      content.addArrangedSubview(editor)
       let optimize = key(" 优化", primary: true) { [weak self] in self?.generate() }
       optimize.accessibilityLabel = "优化"
       optimize.titleLabel?.font = .systemFont(ofSize: compact ? 12 : 13, weight: .semibold)
@@ -1561,6 +1570,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       content.addArrangedSubview(optimizeRow)
       content.addArrangedSubview(aiControls(includeRelation: true))
     }
+    updateDraftEditor()
     stack.addArrangedSubview(card)
     if !rime.preedit.isEmpty || !englishBuffer.isEmpty {
       if !english && !rime.preedit.isEmpty {
@@ -1620,7 +1630,15 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     ])
     let isStyleMenu = aiSelection?.title == styleCaption
     let panelHeight: CGFloat = mode == "帮你回" ? (options.isEmpty ? 368 : 300) : mode == "超会说" ? 360 : 270
-    card.heightAnchor.constraint(equalToConstant: compact ? 200 : isStyleMenu ? 304 : panelHeight).isActive = true
+    // A prompt replaces the typing grid. Let the card absorb any host height
+    // adjustment so the mode tabs stay at the top during the transition.
+    if inlinePrompt != nil || aiGuide {
+      renderingHeight = compact ? 290 : 335
+    } else {
+      let size: CGFloat = compact ? 200 : isStyleMenu ? 304 : panelHeight
+      if aiSelection != nil { renderingHeight = compact ? 290 : size + 79 }
+      card.heightAnchor.constraint(equalToConstant: size).isActive = true
+    }
     stack.addArrangedSubview(card)
     return card
   }
@@ -1743,7 +1761,6 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       custom.accessibilityLabel = "自定义，" + summary
       if customSelected { custom.accessibilityTraits.insert(.selected) }
       items = [heading, scroll, custom]
-      if !compact { renderingHeight = 383 }
     }
     addPanel(items,
       spacing: compact ? 4 : 10, inset: compact ? 10 : 14, spacer: false)
@@ -1890,7 +1907,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
     close.widthAnchor.constraint(equalToConstant: 36).isActive = true
     let heading = UIStackView(arrangedSubviews: [label("开通 AI 功能", size: 17, bold: true), close])
     heading.heightAnchor.constraint(equalToConstant: 36).isActive = true
-    let member = key("开通会员") { [weak self] in self?.openMain("subscription") }
+    let member = key("开通会员") { [weak self] in self?.openMembership() }
     styleAIButton(member, selected: true)
     member.heightAnchor.constraint(equalToConstant: 44).isActive = true
     addPanel([heading, label("开通会员后即可使用官方 AI。", size: 13, color: muted), member])
@@ -1898,7 +1915,7 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
   private func showAIKeyboardPermission() {
     showPrompt("开启「允许完全访问」",
       message: "1. 打开 iPhone 设置，依次进入「通用 → 键盘 → 键盘」。\n\n2. 点「恋爱键盘」，打开「允许完全访问」，在弹窗中点「允许」。\n\n开启后回到聊天，重新使用 AI 功能。",
-      dismissTitle: nil)
+      dismissTitle: "返回键盘")
   }
   private func resultPanel(polish: Bool) {
     // Match Android's result surface height; the panel fills the space below
@@ -2389,19 +2406,19 @@ final class KeyboardViewController: UIInputViewController, PHPickerViewControlle
       view.layoutIfNeeded()
     }
   }
-  private func openMain(_ destination: String) {
-    if hasFullAccess {
-      UserDefaults(suiteName: Product.group)?.set(destination, forKey: "requestedDestination")
-    }
-    guard let url = URL(string: "lianai://" + destination) else { return }
+  private func openMembership() {
+    let defaults = hasFullAccess ? UserDefaults(suiteName: Product.group) : nil
+    let queued = defaults != nil
+    defaults?.set(Date().addingTimeInterval(300), forKey: "keyboardSubscriptionExpiry")
+    defaults?.set("subscription", forKey: "requestedDestination")
+    guard let url = URL(string: "lianai://subscription") else { return }
     let explain: @Sendable (Bool) -> Void = { [weak self] opened in
       guard !opened else { return }
       Task { @MainActor in
-        guard let self else { return }
-        self.showPrompt("请打开恋爱键盘",
-          message: self.hasFullAccess
-            ? "系统不允许从当前键盘跳转。请手动打开恋爱键盘主 App，将自动进入对应功能。"
-            : "请手动打开恋爱键盘主 App，在「我的 → 设置」完成对应配置。")
+        guard let self, self.aiGuide else { return }
+        self.showPrompt("请打开恋爱键盘", message: queued
+          ? "请在 5 分钟内打开「恋爱键盘」App，将直接进入「订阅套餐」。"
+          : "打开「恋爱键盘」App，点「我的」→「订阅套餐」。", dismissTitle: "返回键盘")
       }
     }
     if let extensionContext { extensionContext.open(url, completionHandler: explain) }
